@@ -8,7 +8,9 @@ mod view;
 mod view_tests;
 mod worker;
 
+use std::env;
 use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::anyhow;
@@ -128,6 +130,7 @@ impl Window {
             MenuCommand::Close => context.send_viewport_cmd(egui::ViewportCommand::Close),
             MenuCommand::OpenProjectPage => open(menu::PROJECT_PAGE),
             MenuCommand::OpenIssues => open(menu::ISSUES_PAGE),
+            MenuCommand::OpenLicenses => open_licenses(),
         }
     }
 
@@ -192,8 +195,45 @@ impl eframe::App for Window {
     }
 }
 
+/// Without an app bundle, i.e. during development, there is no such file.
+fn open_licenses() {
+    match env::current_exe().ok().and_then(|exe| licenses_file(&exe)) {
+        Some(file) => open(file),
+        None => open(menu::LICENSE_PAGE),
+    }
+}
+
+/// `packaging/bundle.sh` collects the texts of all libraries in this file.
+fn licenses_file(executable: &Path) -> Option<PathBuf> {
+    let contents = executable.parent()?.parent()?;
+    Some(contents.join("Resources/Lizenzen.txt")).filter(|file| file.exists())
+}
+
 /// Opens a folder in Finder or a page in the browser.
 fn open(target: impl AsRef<OsStr>) {
     // The folder may not exist yet. Then there is nothing to show.
     let _ = Command::new("/usr/bin/open").arg(target).status();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn licenses_are_found_inside_the_app() {
+        let app = TempDir::new().unwrap();
+        let executable = app.path().join("Contents/MacOS/yaumm");
+        assert_eq!(licenses_file(&executable), None);
+        let resources = app.path().join("Contents/Resources");
+        fs::create_dir_all(&resources).unwrap();
+        fs::write(resources.join("Lizenzen.txt"), "MIT").unwrap();
+        assert_eq!(
+            licenses_file(&executable),
+            Some(resources.join("Lizenzen.txt"))
+        );
+    }
 }

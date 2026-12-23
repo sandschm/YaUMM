@@ -16,6 +16,7 @@ const CREDITS: &str = "Yet another Update Manager for macOS\n\n\
     Entwickelt von\nSandro Schmidt\nund Claude (Anthropic)";
 const COPYRIGHT: &str = "© 2026 Sandro Schmidt";
 pub const PROJECT_PAGE: &str = "https://github.com/sandschm/YaUMM";
+pub const LICENSE_PAGE: &str = "https://github.com/sandschm/YaUMM/blob/main/LICENSE";
 pub const ISSUES_PAGE: &str = "https://github.com/sandschm/YaUMM/issues";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +30,7 @@ pub enum Command {
     Close,
     OpenProjectPage,
     OpenIssues,
+    OpenLicenses,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,7 +281,17 @@ impl Builder {
     fn help_menu(&mut self) -> muda::Result<Submenu> {
         let project = entry("YaUMM auf GitHub", Command::OpenProjectPage, None);
         let issues = entry("Problem melden", Command::OpenIssues, None);
-        Submenu::with_items("Hilfe", true, &[&self.item(project), &self.item(issues)])
+        let licenses = entry("Lizenzen", Command::OpenLicenses, None);
+        Submenu::with_items(
+            "Hilfe",
+            true,
+            &[
+                &self.item(project),
+                &self.item(issues),
+                &PredefinedMenuItem::separator(),
+                &self.item(licenses),
+            ],
+        )
     }
 }
 

@@ -67,6 +67,6 @@ packaging/bundle.sh      # YaUMM.app und DMG in dist/
 
 ## Lizenz
 
-YaUMM steht unter der [MIT-Lizenz](LICENSE).
+YaUMM steht unter der [MIT-Lizenz](LICENSE). Die Lizenzen der verwendeten Bibliotheken liegen der App bei, siehe *Hilfe → Lizenzen*.
 
 Entwickelt von Sandro Schmidt und Claude (Anthropic).

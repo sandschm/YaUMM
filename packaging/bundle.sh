@@ -34,6 +34,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create "${binaries[@]}" -output "$app/Contents/MacOS/yaumm"
 iconutil --convert icns --output "$app/Contents/Resources/YaUMM.icns" "$work/YaUMM.iconset"
 sed "s/@VERSION@/$version/" packaging/Info.plist > "$app/Contents/Info.plist"
+python3 packaging/licenses.py "$app/Contents/Resources/Lizenzen.txt" "${targets[@]}"
 codesign --force --options runtime --sign "${YAUMM_SIGN_IDENTITY:--}" "$app"
 codesign --verify --strict "$app"
 
