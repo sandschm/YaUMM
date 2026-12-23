@@ -1,0 +1,68 @@
+# Exceptions for matching installed apps with the Homebrew cask catalogue.
+# Key: bundle ID. Apps whose file name is unique in the catalogue need no entry.
+
+# --- Microsoft AutoUpdate -----------------------------------------------------
+["com.microsoft.Word"]
+cask = "microsoft-word"
+microsoft = true
+
+["com.microsoft.Excel"]
+cask = "microsoft-excel"
+microsoft = true
+
+["com.microsoft.Powerpoint"]
+cask = "microsoft-powerpoint"
+microsoft = true
+
+["com.microsoft.Outlook"]
+cask = "microsoft-outlook"
+microsoft = true
+
+["com.microsoft.onenote.mac"]
+cask = "microsoft-onenote"
+microsoft = true
+
+["com.microsoft.teams2"]
+cask = "microsoft-teams"
+microsoft = true
+
+["com.microsoft.OneDrive"]
+cask = "onedrive"
+microsoft = true
+
+["com.microsoft.wdav.shim"]
+microsoft = true
+incomparable = "Bestandteil von Microsoft 365, wird dort mit aktualisiert"
+
+# --- Installer packages, which do not name their apps -------------------------
+["com.microsoft.bing.wallpaper"]
+cask = "bing-wallpaper"
+
+["in.sinew.Enpass-Desktop.App"]
+cask = "enpass"
+
+["com.nextcloud.desktopclient"]
+cask = "nextcloud"
+
+["com.gog.galaxy"]
+cask = "gog-galaxy"
+
+["com.parallels.toolbox"]
+cask = "parallels-toolbox"
+
+["org.gpgtools.gpgkeychain"]
+cask = "gpg-suite"
+incomparable = "GPG Suite zählt anders als die App"
+
+# --- Several candidates or special version formats ----------------------------
+["org.libreoffice.script"]
+cask = "libreoffice"
+
+["com.brave.Browser"]
+skip_installed_components = 1
+
+["com.google.android.studio"]
+compare_components = 3
+
+["com.valvesoftware.steam"]
+incomparable = "Aktualisiert sich beim Start selbst"

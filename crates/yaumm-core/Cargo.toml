@@ -1,0 +1,23 @@
+[package]
+name = "yaumm-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+md-5 = "0.11"
+plist = "1.11"
+quick-xml = "0.43"
+reqwest = { version = "0.13", features = ["blocking", "gzip", "json", "query"] }
+rustix = { version = "1.1", features = ["fs", "process"] }
+security-framework = "3.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.11"
+tempfile = "3"
+thiserror = "2"
+toml = "1"
+url = "2"

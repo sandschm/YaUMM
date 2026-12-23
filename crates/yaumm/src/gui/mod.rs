@@ -1,0 +1,199 @@
+//! The window of YaUMM.
+
+mod menu;
+mod model;
+mod style;
+mod view;
+#[cfg(test)]
+mod view_tests;
+mod worker;
+
+use std::ffi::OsStr;
+use std::process::Command;
+
+use anyhow::anyhow;
+use eframe::egui;
+use winit::platform::macos::EventLoopBuilderExtMacOS;
+use yaumm_core::settings::Settings;
+
+use crate::wiring;
+use menu::{Command as MenuCommand, MenuBar};
+use model::{Action, Activity, Event, Model, Page};
+use worker::{Task, Worker};
+
+const TITLE: &str = "YaUMM";
+const SIZE: [f32; 2] = [980.0, 700.0];
+const MINIMUM_SIZE: [f32; 2] = [760.0, 480.0];
+
+pub fn run() -> anyhow::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(TITLE)
+            .with_inner_size(SIZE)
+            .with_min_inner_size(MINIMUM_SIZE),
+        // The menu bar of YaUMM replaces the one that would be there by default.
+        event_loop_builder: Some(Box::new(|builder| {
+            builder.with_default_menu(false);
+        })),
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        TITLE,
+        options,
+        Box::new(|creation| Ok(Box::new(Window::new(&creation.egui_ctx)?))),
+    );
+    result.map_err(|error| anyhow!("Das Fenster ließ sich nicht öffnen: {error}"))
+}
+
+struct Window {
+    model: Model,
+    worker: Worker,
+    menu: MenuBar,
+    may_close: bool,
+}
+
+impl Window {
+    fn new(context: &egui::Context) -> anyhow::Result<Self> {
+        style::apply(context);
+        let mut window = Self {
+            model: Model::default(),
+            worker: Worker::start(context.clone()),
+            menu: MenuBar::install(context.clone())?,
+            may_close: false,
+        };
+        window.refresh_folders();
+        // Checking changes nothing, so it can start right away.
+        window.perform(Action::Check);
+        Ok(window)
+    }
+
+    fn refresh_folders(&mut self) {
+        match wiring::download_directory() {
+            Ok(folder) => self.model.download_folder = folder,
+            Err(error) => self.model.apply(Event::Notice(format!("{error:#}"))),
+        }
+        if let Ok(store) = wiring::backup_store() {
+            store.folder().clone_into(&mut self.model.backup_folder);
+        }
+    }
+
+    fn perform(&mut self, action: Action) {
+        match action {
+            Action::Check => {
+                self.model.activity = Activity::Checking;
+                self.worker.send(Task::Check);
+            }
+            Action::Process(mode, entries) => {
+                self.model.start(&entries);
+                self.worker.send(Task::Process(mode, entries));
+            }
+            Action::Stop => {
+                self.model.stop();
+                self.worker.stop();
+            }
+            Action::AnswerQuit(may_quit) => {
+                self.model.quit_question = None;
+                self.worker.answer(may_quit);
+            }
+            Action::Restore(backup) => {
+                self.model.start(&[]);
+                self.worker.send(Task::Restore(backup));
+            }
+            Action::GogLogin => self.work_on(Task::GogLogin),
+            Action::GogStatus => self.work_on(Task::GogStatus),
+            Action::GogLogout => self.work_on(Task::GogLogout),
+            Action::ChooseFolder => self.choose_folder(),
+            Action::ShowInFinder(path) => open(&path),
+        }
+    }
+
+    fn choose_from_menu(&mut self, command: MenuCommand, context: &egui::Context) {
+        match command {
+            MenuCommand::Show(page) => self.model.page = page,
+            MenuCommand::Check if self.model.is_idle() => self.perform(Action::Check),
+            MenuCommand::ChooseFolder if self.model.is_idle() => {
+                self.perform(Action::ChooseFolder);
+            }
+            MenuCommand::Check | MenuCommand::ChooseFolder => {}
+            MenuCommand::ShowDownloads => {
+                self.perform(Action::ShowInFinder(self.model.download_folder.clone()));
+            }
+            MenuCommand::Search => {
+                if !matches!(self.model.page, Page::Updates | Page::Software) {
+                    self.model.page = Page::Software;
+                }
+                self.model.wants_search_focus = true;
+            }
+            MenuCommand::Edit(edit) => edit.send_to(context),
+            MenuCommand::Close => context.send_viewport_cmd(egui::ViewportCommand::Close),
+            MenuCommand::OpenProjectPage => open(menu::PROJECT_PAGE),
+            MenuCommand::OpenIssues => open(menu::ISSUES_PAGE),
+        }
+    }
+
+    fn work_on(&mut self, task: Task) {
+        self.model.start(&[]);
+        self.worker.send(task);
+    }
+
+    fn choose_folder(&mut self) {
+        let Some(folder) = rfd::FileDialog::new()
+            .set_title("Ordner für Downloads")
+            .pick_folder()
+        else {
+            return;
+        };
+        let settings = Settings {
+            download_directory: Some(folder),
+        };
+        let result = wiring::settings_file().and_then(|file| Ok(settings.save(&file)?));
+        if let Err(error) = result {
+            self.model.apply(Event::Notice(format!("{error:#}")));
+        }
+        self.refresh_folders();
+    }
+
+    /// The first attempt to close waits for the current update.
+    fn guard_closing(&mut self, context: &egui::Context) {
+        let is_closing = context.input(|input| input.viewport().close_requested());
+        let is_working = matches!(self.model.activity, Activity::Working { .. });
+        if !is_closing || !is_working || self.may_close {
+            return;
+        }
+        context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        self.may_close = true;
+        self.perform(Action::Stop);
+        self.model.notice = Some(
+            "Das laufende Update wird noch beendet. Erneutes Schließen bricht es ab.".to_owned(),
+        );
+    }
+}
+
+impl eframe::App for Window {
+    fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        let events: Vec<Event> = self.worker.events().collect();
+        for event in events {
+            self.model.apply(event);
+        }
+        for command in self.menu.chosen() {
+            self.choose_from_menu(command, context);
+        }
+        self.menu.set_idle(self.model.is_idle());
+        if self.model.is_idle() {
+            self.may_close = false;
+        }
+        self.guard_closing(context);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        for action in view::show(ui, &mut self.model) {
+            self.perform(action);
+        }
+    }
+}
+
+/// Opens a folder in Finder or a page in the browser.
+fn open(target: impl AsRef<OsStr>) {
+    // The folder may not exist yet. Then there is nothing to show.
+    let _ = Command::new("/usr/bin/open").arg(target).status();
+}

@@ -1,0 +1,25 @@
+[package]
+name = "yaumm"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+directories = "6"
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "glow"] }
+plist = "1.11"
+rfd = "0.18"
+serde_json = "1"
+muda = { version = "0.22", default-features = false }
+winit = "0.30"
+wry = "0.58"
+yaumm-core = { path = "../yaumm-core" }
+
+[dev-dependencies]
+tempfile = "3"
+egui_kittest = { version = "0.38", features = ["wgpu"] }
