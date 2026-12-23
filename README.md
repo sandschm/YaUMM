@@ -65,4 +65,8 @@ packaging/bundle.sh      # YaUMM.app und DMG in dist/
 - Die Schnittstelle von GOG ist inoffiziell und kann sich jederzeit ändern.
 - YaUMM steht in keiner Verbindung zu Homebrew, SDKMAN, GOG, JetBrains, Microsoft oder Apple.
 
+## Lizenz
+
+YaUMM steht unter der [MIT-Lizenz](LICENSE).
+
 Entwickelt von Sandro Schmidt und Claude (Anthropic).
