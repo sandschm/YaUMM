@@ -7,9 +7,10 @@ use std::thread;
 
 use serde::Deserialize;
 
-use crate::check::{AppSource, CheckError, SourceKind, UpdateStatus};
+use crate::check::{AppSource, CheckError, Reason, SourceKind, UpdateStatus};
 use crate::http::TextFetcher;
 use crate::inventory::InstalledApp;
+use crate::tr;
 
 const DEFAULT_LANGUAGE: &str = "en";
 const BUILDS_URL: &str = "https://content-system.gog.com/products";
@@ -25,10 +26,10 @@ impl GogSource {
 
     fn status(&self, app: &InstalledApp) -> Result<UpdateStatus, CheckError> {
         let Some(game) = installed_game(&app.path) else {
-            return Ok(UpdateStatus::unknown("Spieldaten nicht lesbar"));
+            return Ok(UpdateStatus::unknown(Reason::GogGameUnreadable));
         };
         let Some(installed_build) = game.build_id else {
-            return Ok(UpdateStatus::unknown("Spiel nennt keine Build-Nummer"));
+            return Ok(UpdateStatus::unknown(Reason::GogGameWithoutBuild));
         };
         let url = format!("{BUILDS_URL}/{}/os/osx/builds?generation=2", game.game_id);
         let builds: Builds = serde_json::from_str(&self.fetcher.fetch(&url)?)?;
@@ -42,7 +43,7 @@ impl GogSource {
                     .unwrap_or(newest.build_id),
                 major: false,
             },
-            None => UpdateStatus::unknown("GOG nennt keinen Build für macOS"),
+            None => UpdateStatus::unknown(Reason::GogWithoutMacBuild),
         })
     }
 }
@@ -115,9 +116,9 @@ impl AppSource for GogSource {
             requests
                 .into_iter()
                 .map(|request| {
-                    request
-                        .join()
-                        .map_err(|_| CheckError::Command("Abfrage abgebrochen".to_owned()))?
+                    request.join().map_err(|_| {
+                        CheckError::Command(tr!("Request was interrupted", "Abfrage abgebrochen"))
+                    })?
                 })
                 .collect()
         })
@@ -159,7 +160,7 @@ mod tests {
             ),
             (
                 r#"{"gameId":"1"}"#,
-                UpdateStatus::unknown("Spiel nennt keine Build-Nummer"),
+                UpdateStatus::unknown(Reason::GogGameWithoutBuild),
             ),
         ] {
             let folder = TempDir::new().unwrap();

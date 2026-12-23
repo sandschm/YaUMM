@@ -7,6 +7,8 @@ use std::process::{Command, Stdio};
 
 use tempfile::TempDir;
 
+use crate::tr;
+
 /// Every disk image ends with a block of this size that starts with "koly".
 const IMAGE_TRAILER: i64 = 512;
 const MAX_DEPTH: usize = 5;
@@ -142,7 +144,10 @@ fn run_silently(command: &mut Command) -> io::Result<()> {
     if output.status.success() {
         Ok(())
     } else {
-        Err(io::Error::other("Das Paket lässt sich nicht öffnen"))
+        Err(io::Error::other(tr!(
+            "The package cannot be opened",
+            "Das Paket lässt sich nicht öffnen"
+        )))
     }
 }
 

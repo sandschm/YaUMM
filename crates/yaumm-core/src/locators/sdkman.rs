@@ -11,6 +11,7 @@ use crate::download::{DownloadRequest, FileName, safe_name};
 use crate::fetch::{DownloadLocator, FetchError};
 use crate::http::{RedirectResolver, TextFetcher};
 use crate::signature::Publisher;
+use crate::tr;
 
 const FOLDER: &str = "sdkman";
 const BROKER_URL: &str = "https://api.sdkman.io/2/broker/download";
@@ -54,7 +55,10 @@ impl SdkmanLocator {
         // A server that should have a checksum but sends something else is
         // suspicious, so this must not pass as "no checksum available".
         Checksum::parse(*algorithm, &text).map(Some).ok_or_else(|| {
-            FetchError::NotAvailable("Die veröffentlichte Prüfsumme ist nicht lesbar".to_owned())
+            FetchError::NotAvailable(tr!(
+                "The published checksum is not readable",
+                "Die veröffentlichte Prüfsumme ist nicht lesbar"
+            ))
         })
     }
 }
@@ -63,10 +67,12 @@ impl DownloadLocator for SdkmanLocator {
     fn locate(&self, entry: &CheckEntry) -> Result<Vec<DownloadRequest>, FetchError> {
         let package = package(entry)?;
         let broker = format!("{BROKER_URL}/{package}/{}", self.platform);
-        let url = self
-            .redirects
-            .target(&broker)?
-            .ok_or_else(|| FetchError::NotAvailable(format!("SDKMAN bietet {package} nicht an")))?;
+        let url = self.redirects.target(&broker)?.ok_or_else(|| {
+            FetchError::NotAvailable(tr!(
+                "SDKMAN does not offer {package}",
+                "SDKMAN bietet {package} nicht an"
+            ))
+        })?;
         // Only Java is signed. The other tools consist of scripts and archives.
         let java = entry.path.as_ref().map(|path| path.join("bin/java"));
         Ok(vec![DownloadRequest {

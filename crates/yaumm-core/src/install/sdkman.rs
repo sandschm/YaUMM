@@ -7,6 +7,7 @@ use std::process::Command;
 use super::{InstallError, InstallOutcome, Installer, ProgramRunner};
 use crate::check::CheckEntry;
 use crate::fetch::FetchedFile;
+use crate::tr;
 
 /// SDKMAN is a shell function. All values are passed as arguments, so that
 /// they are never read as code. The last one answers whether the new version
@@ -55,7 +56,9 @@ impl Installer for SdkmanInstaller {
             .package
             .as_deref()
             .and_then(|package| package.split_once('/'))
-            .ok_or_else(|| InstallError::NotPossible("Paketname unbekannt".to_owned()))?;
+            .ok_or_else(|| {
+                InstallError::NotPossible(tr!("Package name unknown", "Paketname unbekannt"))
+            })?;
         let answer = if self.is_default(candidate, entry.path.as_deref()) {
             "y"
         } else {

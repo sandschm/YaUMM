@@ -6,7 +6,7 @@ use std::process::Command;
 
 use serde::Deserialize;
 
-use crate::check::{CheckEntry, CheckError, PackageSource, SourceKind, UpdateStatus};
+use crate::check::{CheckEntry, CheckError, PackageSource, Reason, SourceKind, UpdateStatus};
 use crate::version::Version;
 
 #[derive(Debug)]
@@ -97,7 +97,9 @@ fn entries(installed: &str, outdated: Outdated) -> Vec<CheckEntry> {
 fn status(installed: &str, update: &OutdatedFormula) -> UpdateStatus {
     if update.pinned {
         let latest = &update.current_version;
-        return UpdateStatus::unknown(format!("In Homebrew angeheftet, neu wäre {latest}"));
+        return UpdateStatus::unknown(Reason::PinnedInHomebrew {
+            latest: latest.clone(),
+        });
     }
     let major = |text| Version::parse(text).map(|version| version.major());
     UpdateStatus::Outdated {

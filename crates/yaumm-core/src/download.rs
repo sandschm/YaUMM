@@ -14,6 +14,7 @@ use url::Url;
 use crate::checksum::Checksum;
 use crate::package::PackageFormat;
 use crate::signature::Publisher;
+use crate::tr;
 
 const BUFFER_SIZE: usize = 256 * 1024;
 /// Applies to every single read, not to the whole download.
@@ -23,15 +24,15 @@ const MAX_ATTEMPTS: u32 = 3;
 
 #[derive(Debug, Error)]
 pub enum DownloadError {
-    #[error("Download fehlgeschlagen: {0}")]
+    #[error("{}", tr!("Download failed: {}", "Download fehlgeschlagen: {}", .0))]
     Http(reqwest::Error),
-    #[error("Verbindung abgebrochen: {0}")]
+    #[error("{}", tr!("Connection lost: {}", "Verbindung abgebrochen: {}", .0))]
     Interrupted(io::Error),
-    #[error("Dateizugriff fehlgeschlagen: {0}")]
+    #[error("{}", tr!("File access failed: {}", "Dateizugriff fehlgeschlagen: {}", .0))]
     Io(#[from] io::Error),
-    #[error("Die Prüfsumme stimmt nicht, die Datei wurde verworfen")]
+    #[error("{}", tr!("The checksum does not match, the file was discarded", "Die Prüfsumme stimmt nicht, die Datei wurde verworfen"))]
     ChecksumMismatch,
-    #[error("Der Server hat kein Installationspaket geliefert")]
+    #[error("{}", tr!("The server did not deliver an installation package", "Der Server hat kein Installationspaket geliefert"))]
     UnknownFormat,
 }
 

@@ -7,6 +7,7 @@ use yaumm_core::fetch::{FetchedFile, Trust};
 use yaumm_core::install::{
     InstallError, InstallOutcome, RunningApps, SystemRunningApps, UpdateInstaller,
 };
+use yaumm_core::tr;
 
 use crate::wiring::Fetcher;
 
@@ -39,7 +40,10 @@ impl Processor {
             .fetch(entry, &mut |progress| observer.progress(progress))?;
         observer.fetched(&files);
         if files.iter().any(|file| file.trust() == Trust::Rejected) {
-            bail!("Der Download wurde abgelehnt");
+            bail!(tr!(
+                "The download was rejected",
+                "Der Download wurde abgelehnt"
+            ));
         }
         Ok(files)
     }
@@ -49,10 +53,12 @@ impl Processor {
         entry: &CheckEntry,
         observer: &mut dyn Observer,
     ) -> anyhow::Result<InstallOutcome> {
-        let installer = self
-            .installer
-            .for_source(entry.source)
-            .context("Für diese Quelle gibt es keine Installation")?;
+        let installer = self.installer.for_source(entry.source).with_context(|| {
+            tr!(
+                "This source has no installation",
+                "Für diese Quelle gibt es keine Installation"
+            )
+        })?;
         let files = if installer.needs_files() {
             self.download(entry, observer)?
         } else {
@@ -62,12 +68,18 @@ impl Processor {
             Err(InstallError::Running(name)) => name,
             result => return Ok(result?),
         };
-        let path = entry.path.as_deref().context("Speicherort unbekannt")?;
+        let path = entry
+            .path
+            .as_deref()
+            .with_context(|| tr!("Location unknown", "Speicherort unbekannt"))?;
         if !observer.may_quit(&name)? {
-            bail!("{name} läuft noch");
+            bail!(tr!("{name} is still running", "{name} läuft noch"));
         }
         if !SystemRunningApps.quit(path)? {
-            bail!("{name} hat sich nicht beendet, vielleicht fragt es nach dem Speichern");
+            bail!(tr!(
+                "{name} did not quit, maybe it asks about saving",
+                "{name} hat sich nicht beendet, vielleicht fragt es nach dem Speichern"
+            ));
         }
         Ok(installer.install(entry, &files)?)
     }

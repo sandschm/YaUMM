@@ -16,6 +16,7 @@ use super::backup::{Backup, BackupStore};
 use super::{InstallError, RunningApps};
 use crate::inventory;
 use crate::signature;
+use crate::tr;
 use crate::version::Version;
 
 const STAGING_PREFIX: &str = ".yaumm-staging-";
@@ -51,7 +52,8 @@ impl BundleInspector for AppleInspector {
         if let Some(minimum) = minimum.as_deref()
             && Version::parse(minimum) > Version::parse(&self.system)
         {
-            return Err(InstallError::Refused(format!(
+            return Err(InstallError::Refused(tr!(
+                "The new version needs at least macOS {minimum}",
                 "Die neue Version braucht mindestens macOS {minimum}"
             )));
         }
@@ -59,9 +61,10 @@ impl BundleInspector for AppleInspector {
             return Ok(());
         };
         if signature::valid_team(app)?.as_deref() != Some(team) {
-            return Err(InstallError::Refused(
-                "Die Signatur der neuen Version ist nicht gültig".to_owned(),
-            ));
+            return Err(InstallError::Refused(tr!(
+                "The signature of the new version is not valid",
+                "Die Signatur der neuen Version ist nicht gültig"
+            )));
         }
         // The mark of a download would make macOS run the app from a random
         // read-only folder. It is only removed after the same check that
@@ -111,9 +114,9 @@ impl AppReplacer {
     ) -> Result<Backup, InstallError> {
         let _lock = self.lock()?;
         self.ensure_replaceable(source, target)?;
-        let parent = target
-            .parent()
-            .ok_or_else(|| InstallError::NotPossible("Ungültiger Speicherort".to_owned()))?;
+        let parent = target.parent().ok_or_else(|| {
+            InstallError::NotPossible(tr!("Invalid location", "Ungültiger Speicherort"))
+        })?;
         self.recover(parent)?;
 
         let staging = TempDir::with_prefix_in(STAGING_PREFIX, parent)?;
@@ -160,9 +163,10 @@ impl AppReplacer {
     fn ensure_replaceable(&self, source: &Path, target: &Path) -> Result<(), InstallError> {
         let expected = inventory::bundle_id(target);
         if expected.is_none() || inventory::bundle_id(source) != expected {
-            return Err(InstallError::Refused(
-                "Das Paket enthält eine andere App".to_owned(),
-            ));
+            return Err(InstallError::Refused(tr!(
+                "The package contains a different app",
+                "Das Paket enthält eine andere App"
+            )));
         }
         if self.running.is_running(target)? {
             return Err(InstallError::Running(display_name(target)));
@@ -213,7 +217,8 @@ fn copy_bundle(source: &Path, target: &Path) -> Result<(), InstallError> {
         Ok(())
     } else {
         let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        Err(InstallError::Refused(format!(
+        Err(InstallError::Refused(tr!(
+            "Copying failed: {message}",
             "Kopieren fehlgeschlagen: {message}"
         )))
     }

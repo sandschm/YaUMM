@@ -9,6 +9,7 @@ use yaumm_core::download::Progress;
 use yaumm_core::fetch::FetchedFile;
 use yaumm_core::install::{ForegroundRunner, InstallOutcome};
 use yaumm_core::inventory;
+use yaumm_core::tr;
 
 use crate::download_command::{ProgressDisplay, describe};
 use crate::processing::{Observer, Processor};
@@ -19,7 +20,7 @@ pub fn install(selection: &Selection, yes: bool) -> anyhow::Result<()> {
     let environment = Environment::load()?;
     let report = environment.check();
     for warning in &report.warnings {
-        eprintln!("Warnung: {warning}");
+        eprintln!("{}", tr!("Warning: {warning}", "Warnung: {warning}"));
     }
     let candidates = if selection.all {
         selection::outdated(&report.entries, selection.major)
@@ -31,11 +32,29 @@ pub fn install(selection: &Selection, yes: bool) -> anyhow::Result<()> {
         .filter(|entry| announce(entry))
         .collect();
     if entries.is_empty() {
-        println!("Es gibt nichts zu installieren.");
+        println!(
+            "{}",
+            tr!(
+                "There is nothing to install.",
+                "Es gibt nichts zu installieren."
+            )
+        );
         return Ok(());
     }
-    if !yes && !confirm(&format!("{} Updates installieren?", entries.len()))? {
-        println!("Abgebrochen, es wurde nichts verändert.");
+    if !yes
+        && !confirm(&tr!(
+            "Install {} updates?",
+            "{} Updates installieren?",
+            entries.len()
+        ))?
+    {
+        println!(
+            "{}",
+            tr!(
+                "Cancelled, nothing was changed.",
+                "Abgebrochen, es wurde nichts verändert."
+            )
+        );
         return Ok(());
     }
 
@@ -53,13 +72,20 @@ pub fn install(selection: &Selection, yes: bool) -> anyhow::Result<()> {
         match processor.install(entry, &mut console) {
             Ok(outcome) => print_outcome(entry, &outcome),
             Err(error) => {
-                println!("  Nicht installiert: {error:#}");
+                println!(
+                    "{}",
+                    tr!("  Not installed: {error}", "  Nicht installiert: {error}")
+                );
                 problems += 1;
             }
         }
     }
     if problems > 0 {
-        bail!("{problems} von {} Updates nicht installiert", entries.len());
+        bail!(tr!(
+            "{problems} of {} updates not installed",
+            "{problems} von {} Updates nicht installiert",
+            entries.len()
+        ));
     }
     Ok(())
 }
@@ -68,7 +94,13 @@ pub fn backups() -> anyhow::Result<()> {
     let store = wiring::backup_store()?;
     let backups = store.list();
     if backups.is_empty() {
-        println!("Es sind keine alten Versionen aufgehoben.");
+        println!(
+            "{}",
+            tr!(
+                "No old versions are kept.",
+                "Es sind keine alten Versionen aufgehoben."
+            )
+        );
         return Ok(());
     }
     for backup in backups {
@@ -79,7 +111,10 @@ pub fn backups() -> anyhow::Result<()> {
             backup.original_path().display()
         );
     }
-    println!("\nOrdner: {}", store.folder().display());
+    println!(
+        "{}",
+        tr!("\nFolder: {}", "\nOrdner: {}", store.folder().display())
+    );
     Ok(())
 }
 
@@ -90,15 +125,37 @@ pub fn restore(name: &str, yes: bool) -> anyhow::Result<()> {
         .find(|backup| {
             backup.name().eq_ignore_ascii_case(name) || backup.original_path() == Path::new(name)
         })
-        .with_context(|| format!("Von '{name}' ist keine alte Version aufgehoben"))?;
+        .with_context(|| {
+            tr!(
+                "No old version of '{name}' is kept",
+                "Von '{name}' ist keine alte Version aufgehoben"
+            )
+        })?;
     let version = backup.version().unwrap_or("-");
-    let question = format!("{} {version} zurückholen?", backup.name());
+    let question = tr!(
+        "Restore {} {version}?",
+        "{} {version} zurückholen?",
+        backup.name()
+    );
     if !yes && !confirm(&question)? {
-        println!("Abgebrochen, es wurde nichts verändert.");
+        println!(
+            "{}",
+            tr!(
+                "Cancelled, nothing was changed.",
+                "Abgebrochen, es wurde nichts verändert."
+            )
+        );
         return Ok(());
     }
     wiring::app_replacer()?.restore(backup)?;
-    println!("{} {version} ist wieder installiert.", backup.name());
+    println!(
+        "{}",
+        tr!(
+            "{} {version} is installed again.",
+            "{} {version} ist wieder installiert.",
+            backup.name()
+        )
+    );
     Ok(())
 }
 
@@ -122,7 +179,10 @@ impl Observer for Console {
 
     fn may_quit(&mut self, app: &str) -> anyhow::Result<bool> {
         if self.may_ask {
-            confirm(&format!("  {app} läuft gerade. Jetzt beenden?"))
+            confirm(&tr!(
+                "  {app} is running. Quit it now?",
+                "  {app} läuft gerade. Jetzt beenden?"
+            ))
         } else {
             Ok(false)
         }
@@ -134,12 +194,21 @@ fn announce(entry: &CheckEntry) -> bool {
     let installed = entry.installed.as_deref().unwrap_or("-");
     let (text, is_update) = match &entry.status {
         UpdateStatus::Outdated { latest, major } => {
-            let note = if *major { " (neue Hauptversion)" } else { "" };
+            let note = if *major {
+                tr!(" (new major version)", " (neue Hauptversion)")
+            } else {
+                String::new()
+            };
             (format!("{installed} -> {latest}{note}"), true)
         }
-        UpdateStatus::UpToDate => (format!("{installed} ist aktuell"), false),
-        UpdateStatus::Discontinued => ("wird nicht mehr angeboten".to_owned(), false),
-        UpdateStatus::Unknown { reason } => (reason.clone(), false),
+        UpdateStatus::UpToDate => (
+            tr!("{installed} is up to date", "{installed} ist aktuell"),
+            false,
+        ),
+        UpdateStatus::Discontinued => {
+            (tr!("no longer offered", "wird nicht mehr angeboten"), false)
+        }
+        UpdateStatus::Unknown { reason } => (reason.to_string(), false),
     };
     println!("{} [{}]: {text}", entry.name, entry.source);
     is_update
@@ -154,13 +223,26 @@ fn print_outcome(entry: &CheckEntry, outcome: &InstallOutcome) {
                 .and_then(inventory::installed_version)
                 .map(|version| format!(": {version}"))
                 .unwrap_or_default();
-            println!("  Installiert{version}");
+            println!("{}", tr!("  Installed{version}", "  Installiert{version}"));
             if backup.is_some() {
-                println!("  Zurückholen mit: yaumm restore \"{}\"", entry.name);
+                println!(
+                    "{}",
+                    tr!(
+                        "  Restore with: yaumm restore \"{}\"",
+                        "  Zurückholen mit: yaumm restore \"{}\"",
+                        entry.name
+                    )
+                );
             }
         }
         InstallOutcome::InstalledWithProblem { hint } => {
-            println!("  Installiert. Hinweis: {hint}");
+            println!(
+                "{}",
+                tr!(
+                    "  Installed. Note: {hint}",
+                    "  Installiert. Hinweis: {hint}"
+                )
+            );
         }
         InstallOutcome::HandedOver { hint } => println!("  {hint}"),
     }
@@ -169,9 +251,12 @@ fn print_outcome(entry: &CheckEntry, outcome: &InstallOutcome) {
 /// Anything but a clear yes means no.
 fn confirm(question: &str) -> anyhow::Result<bool> {
     if !io::stdin().is_terminal() {
-        bail!("Rückfrage ohne Terminal nicht möglich, siehe --yes");
+        bail!(tr!(
+            "Cannot ask without a terminal, see --yes",
+            "Rückfrage ohne Terminal nicht möglich, siehe --yes"
+        ));
     }
-    print!("{question} [j/N] ");
+    print!("{}", tr!("{question} [y/N] ", "{question} [j/N] "));
     io::stdout().flush()?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;

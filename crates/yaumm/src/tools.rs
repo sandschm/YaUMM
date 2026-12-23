@@ -3,6 +3,8 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
+use yaumm_core::tr;
+
 const HOMEBREW_PREFIXES: [&str; 2] = ["/opt/homebrew", "/usr/local"];
 
 /// None of these tools is required. What is missing is simply left out.
@@ -32,11 +34,11 @@ impl Tools {
     }
 
     /// The names of the installed ones for use in a sentence.
-    pub fn names(&self) -> Option<&'static str> {
+    pub fn names(&self) -> Option<String> {
         match (&self.homebrew, &self.sdkman) {
-            (Some(_), Some(_)) => Some("Homebrew und SDKMAN"),
-            (Some(_), None) => Some("Homebrew"),
-            (None, Some(_)) => Some("SDKMAN"),
+            (Some(_), Some(_)) => Some(tr!("Homebrew and SDKMAN", "Homebrew und SDKMAN")),
+            (Some(_), None) => Some("Homebrew".to_owned()),
+            (None, Some(_)) => Some("SDKMAN".to_owned()),
             (None, None) => None,
         }
     }
@@ -61,9 +63,9 @@ mod tests {
 
         fs::create_dir_all(brew.join("bin")).unwrap();
         fs::write(brew.join("bin/brew"), "").unwrap();
-        assert_eq!(detect().names(), Some("Homebrew"));
+        assert_eq!(detect().names().as_deref(), Some("Homebrew"));
         fs::create_dir_all(sdkman.join("bin")).unwrap();
         fs::write(sdkman.join("bin/sdkman-init.sh"), "").unwrap();
-        assert_eq!(detect().names(), Some("Homebrew und SDKMAN"));
+        assert_eq!(detect().names().as_deref(), Some("Homebrew and SDKMAN"));
     }
 }

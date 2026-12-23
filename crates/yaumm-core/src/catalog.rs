@@ -1,4 +1,4 @@
-//! The Homebrew cask catalogue as a source of current versions.
+//! The Homebrew cask catalog as a source of current versions.
 
 use std::collections::HashMap;
 use std::fs;
@@ -14,17 +14,18 @@ use serde_json::value::RawValue;
 use thiserror::Error;
 
 use crate::http;
+use crate::tr;
 
 const CATALOG_URL: &str = "https://formulae.brew.sh/api/cask.json";
 const TIMEOUT: Duration = Duration::from_secs(90);
 
 #[derive(Debug, Error)]
 pub enum CatalogError {
-    #[error("Homebrew-Katalog nicht erreichbar: {0}")]
+    #[error("{}", tr!("Homebrew catalog not reachable: {}", "Homebrew-Katalog nicht erreichbar: {}", .0))]
     Http(#[from] reqwest::Error),
-    #[error("Homebrew-Katalog nicht lesbar: {0}")]
+    #[error("{}", tr!("Homebrew catalog not readable: {}", "Homebrew-Katalog nicht lesbar: {}", .0))]
     InvalidResponse(#[from] serde_json::Error),
-    #[error("Zwischenspeicher nicht nutzbar: {0}")]
+    #[error("{}", tr!("Cache not usable: {}", "Zwischenspeicher nicht nutzbar: {}", .0))]
     Cache(#[from] io::Error),
 }
 
@@ -151,7 +152,7 @@ impl Catalog {
     }
 }
 
-/// Homebrew's name for a Mac. The catalogue describes the newest system on
+/// Homebrew's name for a Mac. The catalog describes the newest system on
 /// Apple silicon by default, so unknown systems need no special treatment.
 pub fn platform_name(processor: &str, macos_version: &str) -> String {
     let system = match macos_version.split('.').next() {
@@ -172,7 +173,7 @@ fn only<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
     items.next().is_none().then_some(first)
 }
 
-/// Downloads the catalogue only if it changed since the last time.
+/// Downloads the catalog only if it changed since the last time.
 #[derive(Debug)]
 pub struct CatalogLoader {
     http: Client,

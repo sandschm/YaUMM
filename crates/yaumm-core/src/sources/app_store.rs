@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
-use crate::check::{AppSource, CheckError, SourceKind, UpdateStatus};
+use crate::check::{AppSource, CheckError, Reason, SourceKind, UpdateStatus};
 use crate::http::TextFetcher;
 use crate::inventory::InstalledApp;
 
@@ -64,7 +64,7 @@ impl AppSource for AppStoreSource {
             Some(latest) => {
                 UpdateStatus::compare(app.version.as_deref(), app.build.as_deref(), latest)
             }
-            None => UpdateStatus::unknown("Im App Store nicht mehr zu finden"),
+            None => UpdateStatus::unknown(Reason::NotInAppStore),
         };
         Ok(apps.iter().map(status).collect())
     }

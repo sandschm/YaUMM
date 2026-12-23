@@ -17,6 +17,7 @@ use super::auth::{
 };
 use crate::checksum::{Algorithm, Checksum};
 use crate::secrets::Secret;
+use crate::tr;
 
 const TOKEN_URL: &str = "https://auth.gog.com/token";
 const API_HOST: &str = "api.gog.com";
@@ -149,9 +150,10 @@ fn ensure_api_address(address: &str) -> Result<(), GogError> {
     if is_api {
         Ok(())
     } else {
-        Err(GogError::InvalidResponse(
-            "Download-Adresse gehört nicht zu GOG".to_owned(),
-        ))
+        Err(GogError::InvalidResponse(tr!(
+            "Download address does not belong to GOG",
+            "Download-Adresse gehört nicht zu GOG"
+        )))
     }
 }
 
@@ -173,7 +175,9 @@ fn read_json<T: DeserializeOwned>(response: Response) -> Result<T, GogError> {
 
 /// The document looks like `<file name="…" md5="…" total_size="…">…</file>`.
 fn checksum_from_xml(xml: &str) -> Result<Checksum, GogError> {
-    let invalid = |reason: String| GogError::InvalidResponse(format!("Prüfsumme: {reason}"));
+    let invalid = |reason: String| {
+        GogError::InvalidResponse(tr!("Checksum: {reason}", "Prüfsumme: {reason}"))
+    };
     let mut reader = Reader::from_str(xml);
     loop {
         match reader
@@ -184,11 +188,19 @@ fn checksum_from_xml(xml: &str) -> Result<Checksum, GogError> {
                 let attribute = tag
                     .try_get_attribute("md5")
                     .map_err(|error| invalid(error.to_string()))?
-                    .ok_or_else(|| invalid("Attribut md5 fehlt".to_owned()))?;
-                return Checksum::parse(Algorithm::Md5, &attribute.value)
-                    .ok_or_else(|| invalid("kein gültiger MD5-Wert".to_owned()));
+                    .ok_or_else(|| {
+                        invalid(tr!("attribute md5 is missing", "Attribut md5 fehlt"))
+                    })?;
+                return Checksum::parse(Algorithm::Md5, &attribute.value).ok_or_else(|| {
+                    invalid(tr!("not a valid MD5 value", "kein gültiger MD5-Wert"))
+                });
             }
-            Event::Eof => return Err(invalid("Element file fehlt".to_owned())),
+            Event::Eof => {
+                return Err(invalid(tr!(
+                    "element file is missing",
+                    "Element file fehlt"
+                )));
+            }
             _ => {}
         }
     }

@@ -7,6 +7,7 @@ pub mod download;
 pub mod fetch;
 pub mod gog;
 pub mod http;
+pub mod i18n;
 pub mod install;
 pub mod inventory;
 pub mod locators;

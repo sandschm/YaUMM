@@ -7,13 +7,16 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::i18n::Language;
+use crate::tr;
+
 #[derive(Debug, Error)]
 pub enum SettingsError {
-    #[error("Einstellungen nicht zugänglich: {0}")]
+    #[error("{}", tr!("Settings not accessible: {}", "Einstellungen nicht zugänglich: {}", .0))]
     Io(#[from] io::Error),
-    #[error("Einstellungen nicht lesbar: {0}")]
+    #[error("{}", tr!("Settings not readable: {}", "Einstellungen nicht lesbar: {}", .0))]
     Read(#[from] toml::de::Error),
-    #[error("Einstellungen nicht speicherbar: {0}")]
+    #[error("{}", tr!("Settings could not be saved: {}", "Einstellungen nicht speicherbar: {}", .0))]
     Write(#[from] toml::ser::Error),
 }
 
@@ -22,6 +25,18 @@ pub enum SettingsError {
 pub struct Settings {
     /// Folder for downloads, if the user chose one.
     pub download_directory: Option<PathBuf>,
+    /// The language of the system, if the user chose none.
+    pub language: Option<Language>,
+    pub theme: Theme,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 impl Settings {
@@ -55,9 +70,21 @@ mod tests {
         assert_eq!(Settings::load(&file).unwrap(), Settings::default());
         let settings = Settings {
             download_directory: Some(PathBuf::from("/Volumes/Externe Platte/Updates")),
+            language: Some(Language::German),
+            theme: Theme::Dark,
         };
         settings.save(&file).unwrap();
         assert_eq!(Settings::load(&file).unwrap(), settings);
+    }
+
+    #[test]
+    fn settings_of_older_versions_are_still_valid() {
+        let folder = TempDir::new().unwrap();
+        let file = folder.path().join("settings.toml");
+        fs::write(&file, "download_directory = \"/x\"").unwrap();
+        let settings = Settings::load(&file).unwrap();
+        assert_eq!(settings.language, None);
+        assert_eq!(settings.theme, Theme::System);
     }
 
     #[test]

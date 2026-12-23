@@ -4,11 +4,12 @@ use std::fmt;
 use std::path::PathBuf;
 use std::thread;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::http::HttpError;
 use crate::inventory::InstalledApp;
+use crate::tr;
 use crate::version::Version;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -28,18 +29,19 @@ pub enum SourceKind {
 
 impl fmt::Display for SourceKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.pad(match self {
-            Self::AppStore => "App Store",
-            Self::Homebrew => "Homebrew",
-            Self::HomebrewFormula => "Homebrew-Formel",
-            Self::JetBrainsToolbox => "JetBrains Toolbox",
-            Self::Gog => "GOG",
-            Self::Microsoft => "Microsoft",
-            Self::Catalog => "Katalog",
-            Self::Sdkman => "SDKMAN",
-            Self::System => "macOS",
-            Self::None => "Ohne Quelle",
-        })
+        let text = match self {
+            Self::AppStore => "App Store".to_owned(),
+            Self::Homebrew => "Homebrew".to_owned(),
+            Self::HomebrewFormula => "Homebrew-Formel".to_owned(),
+            Self::JetBrainsToolbox => "JetBrains Toolbox".to_owned(),
+            Self::Gog => "GOG".to_owned(),
+            Self::Microsoft => "Microsoft".to_owned(),
+            Self::Catalog => "Katalog".to_owned(),
+            Self::Sdkman => "SDKMAN".to_owned(),
+            Self::System => "macOS".to_owned(),
+            Self::None => tr!("No source", "Ohne Quelle"),
+        };
+        formatter.pad(&text)
     }
 }
 
@@ -54,22 +56,95 @@ pub enum UpdateStatus {
     /// The publisher no longer offers updates through this source.
     Discontinued,
     Unknown {
-        reason: String,
+        reason: Reason,
     },
 }
 
+/// Why nothing can be said about updates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Reason {
+    NoSource,
+    SourceUnreachable,
+    NotInCatalog,
+    RemovedFromCatalog,
+    IncomparableVersion,
+    NotInAppStore,
+    UpdatedWithMacos,
+    GogGameUnreadable,
+    GogGameWithoutBuild,
+    GogWithoutMacBuild,
+    PinnedInHomebrew {
+        latest: String,
+    },
+    UpdatedWithMicrosoft365,
+    GpgSuiteCountsDifferently,
+    UpdatesItself,
+    /// Asked for by its number, without a check.
+    RequestedDirectly,
+}
+
+impl fmt::Display for Reason {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            Self::NoSource => tr!("No update source known", "Keine Update-Quelle bekannt"),
+            Self::SourceUnreachable => tr!("Source not reachable", "Quelle nicht erreichbar"),
+            Self::NotInCatalog => tr!("Not in the Homebrew catalog", "Nicht im Homebrew-Katalog"),
+            Self::RemovedFromCatalog => tr!(
+                "No longer in the Homebrew catalog",
+                "Nicht mehr im Homebrew-Katalog"
+            ),
+            Self::IncomparableVersion => {
+                tr!("Version cannot be compared", "Version nicht vergleichbar")
+            }
+            Self::NotInAppStore => tr!(
+                "No longer found in the App Store",
+                "Im App Store nicht mehr zu finden"
+            ),
+            Self::UpdatedWithMacos => {
+                tr!("Updated together with macOS", "Wird mit macOS aktualisiert")
+            }
+            Self::GogGameUnreadable => tr!("Game data not readable", "Spieldaten nicht lesbar"),
+            Self::GogGameWithoutBuild => tr!(
+                "The game has no build number",
+                "Spiel nennt keine Build-Nummer"
+            ),
+            Self::GogWithoutMacBuild => tr!(
+                "GOG lists no build for macOS",
+                "GOG nennt keinen Build für macOS"
+            ),
+            Self::PinnedInHomebrew { latest } => tr!(
+                "Pinned in Homebrew, latest is {latest}",
+                "In Homebrew angeheftet, neu wäre {latest}"
+            ),
+            Self::UpdatedWithMicrosoft365 => tr!(
+                "Part of Microsoft 365, updated there",
+                "Bestandteil von Microsoft 365, wird dort mit aktualisiert"
+            ),
+            Self::GpgSuiteCountsDifferently => tr!(
+                "GPG Suite counts differently than the app",
+                "GPG Suite zählt anders als die App"
+            ),
+            Self::UpdatesItself => tr!(
+                "Updates itself when it starts",
+                "Aktualisiert sich beim Start selbst"
+            ),
+            Self::RequestedDirectly => tr!("Requested directly", "Direkt angefordert"),
+        };
+        formatter.write_str(&text)
+    }
+}
+
 impl UpdateStatus {
-    pub fn unknown(reason: impl Into<String>) -> Self {
-        Self::Unknown {
-            reason: reason.into(),
-        }
+    pub const fn unknown(reason: Reason) -> Self {
+        Self::Unknown { reason }
     }
 
     /// Compares two version texts.
     pub fn compare(installed: Option<&str>, build: Option<&str>, latest: &str) -> Self {
         let parsed = installed.and_then(Version::parse);
         let (Some(installed), Some(newest)) = (parsed, Version::parse(latest)) else {
-            return Self::unknown("Version nicht vergleichbar");
+            return Self::unknown(Reason::IncomparableVersion);
         };
         let build = build.and_then(Version::parse);
         Self::from_versions(&installed, build.as_ref(), &newest, latest)
@@ -123,7 +198,7 @@ impl CheckEntry {
 pub enum CheckError {
     #[error(transparent)]
     Http(#[from] HttpError),
-    #[error("Unerwartete Antwort: {0}")]
+    #[error("{}", tr!("Unexpected answer: {}", "Unerwartete Antwort: {}", .0))]
     InvalidResponse(#[from] serde_json::Error),
     #[error("{0}")]
     Command(String),
@@ -181,7 +256,7 @@ impl UpdateChecker {
             entries: orphans
                 .into_iter()
                 .map(|app| {
-                    let status = UpdateStatus::unknown("Keine Update-Quelle bekannt");
+                    let status = UpdateStatus::unknown(Reason::NoSource);
                     CheckEntry::for_app(app, SourceKind::None, status)
                 })
                 .collect(),
@@ -206,9 +281,10 @@ impl UpdateChecker {
                         report.entries.extend(entries);
                         report.warnings.extend(warning);
                     }
-                    Err(_) => report
-                        .warnings
-                        .push("Eine Quelle ist unerwartet abgebrochen".to_owned()),
+                    Err(_) => report.warnings.push(tr!(
+                        "One source stopped unexpectedly",
+                        "Eine Quelle ist unerwartet abgebrochen"
+                    )),
                 }
             }
         });
@@ -246,7 +322,7 @@ fn check_apps(source: &dyn AppSource, apps: &[&InstalledApp]) -> SourceResult {
         Ok(statuses) => (statuses, None),
         Err(error) => (Vec::new(), Some(format!("{kind}: {error}"))),
     };
-    let missing = || UpdateStatus::unknown("Quelle nicht erreichbar");
+    let missing = || UpdateStatus::unknown(Reason::SourceUnreachable);
     let entries = apps
         .iter()
         .zip(statuses.into_iter().chain(std::iter::repeat_with(missing)))

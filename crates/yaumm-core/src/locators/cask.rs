@@ -1,4 +1,4 @@
-//! Downloads from the Homebrew catalogue, straight from the publisher.
+//! Downloads from the Homebrew catalog, straight from the publisher.
 
 use std::sync::Arc;
 
@@ -9,6 +9,7 @@ use crate::download::{DownloadRequest, FileName, safe_name};
 use crate::fetch::{DownloadLocator, FetchError};
 use crate::signature::Publisher;
 use crate::sources::CaskResolver;
+use crate::tr;
 
 const FOLDER: &str = "apps";
 
@@ -23,17 +24,23 @@ impl CaskLocator {
 
 impl DownloadLocator for CaskLocator {
     fn locate(&self, entry: &CheckEntry) -> Result<Vec<DownloadRequest>, FetchError> {
-        let cask = self
-            .0
-            .by_token(package(entry)?)
-            .ok_or_else(|| FetchError::NotAvailable("Nicht mehr im Homebrew-Katalog".to_owned()))?;
+        let cask = self.0.by_token(package(entry)?).ok_or_else(|| {
+            FetchError::NotAvailable(tr!(
+                "No longer in the Homebrew catalog",
+                "Nicht mehr im Homebrew-Katalog"
+            ))
+        })?;
         if cask.disabled {
-            return Err(FetchError::NotAvailable(
-                "Wird vom Hersteller nicht mehr angeboten".to_owned(),
-            ));
+            return Err(FetchError::NotAvailable(tr!(
+                "No longer offered by the publisher",
+                "Wird vom Hersteller nicht mehr angeboten"
+            )));
         }
         let url = cask.url.clone().ok_or_else(|| {
-            FetchError::NotAvailable("Der Katalog nennt keine Download-Adresse".to_owned())
+            FetchError::NotAvailable(tr!(
+                "The catalog has no download address",
+                "Der Katalog nennt keine Download-Adresse"
+            ))
         })?;
         let version = cask.version.split(',').next().unwrap_or_default();
         Ok(vec![DownloadRequest {
@@ -62,7 +69,7 @@ mod tests {
     use crate::mapping::Mapping;
 
     #[test]
-    fn catalogue_entry_becomes_a_request() {
+    fn catalog_entry_becomes_a_request() {
         let hash = "a".repeat(64);
         let json = format!(
             r#"[{{"token":"demo","version":"2.0,77","url":"https://x.example/get.php","sha256":"{hash}"}},

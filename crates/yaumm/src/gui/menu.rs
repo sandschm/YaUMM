@@ -11,9 +11,9 @@ use muda::{
 
 use super::model::Page;
 
+use yaumm_core::tr;
+
 const NAME: &str = "YaUMM";
-const CREDITS: &str = "Yet another Update Manager for macOS\n\n\
-    Entwickelt von\nSandro Schmidt\nund Claude (Anthropic)";
 const COPYRIGHT: &str = "© 2026 Sandro Schmidt";
 pub const PROJECT_PAGE: &str = "https://github.com/sandschm/YaUMM";
 pub const LICENSE_PAGE: &str = "https://github.com/sandschm/YaUMM/blob/main/LICENSE";
@@ -71,12 +71,12 @@ fn press(context: &egui::Context, key: Key, modifiers: Modifiers) {
 
 /// One entry that the app handles itself.
 struct Entry {
-    title: &'static str,
+    title: String,
     command: Command,
     shortcut: Option<Accelerator>,
 }
 
-fn entry(title: &'static str, command: Command, key: Option<Code>) -> Entry {
+fn entry(title: String, command: Command, key: Option<Code>) -> Entry {
     let shortcut = key.map(|key| Accelerator::new(MenuModifiers::META, key));
     Entry {
         title,
@@ -85,7 +85,7 @@ fn entry(title: &'static str, command: Command, key: Option<Code>) -> Entry {
     }
 }
 
-fn shifted(title: &'static str, command: Command, key: Code) -> Entry {
+fn shifted(title: String, command: Command, key: Code) -> Entry {
     let modifiers = MenuModifiers::META | MenuModifiers::SHIFT;
     Entry {
         title,
@@ -107,26 +107,13 @@ pub struct MenuBar {
 impl MenuBar {
     /// Must be called after the application has started.
     pub fn install(context: egui::Context) -> muda::Result<Self> {
-        let mut builder = Builder::default();
-        let menu = Menu::with_items(&[
-            &builder.application_menu()?,
-            &builder.file_menu()?,
-            &builder.edit_menu()?,
-            &builder.view_menu()?,
-        ])?;
-        let window = window_menu()?;
-        let help = builder.help_menu()?;
-        menu.append_items(&[&window, &help])?;
-        menu.init_for_nsapp();
-        window.set_as_windows_menu_for_nsapp();
-        help.set_as_help_menu_for_nsapp();
-
         let (sender, events) = mpsc::channel();
         MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
             // Fails only while the window closes.
             let _ = sender.send(event.id);
             context.request_repaint();
         })));
+        let (menu, builder) = build()?;
         Ok(Self {
             _menu: menu,
             commands: builder.commands,
@@ -134,6 +121,17 @@ impl MenuBar {
             events,
             is_idle: true,
         })
+    }
+
+    /// Shows the menus in the current language.
+    pub fn rebuild(&mut self) -> muda::Result<()> {
+        let (menu, builder) = build()?;
+        self._menu = menu;
+        self.commands = builder.commands;
+        self.idle_items = builder.idle_items;
+        // Applied again by the next call of `set_idle`.
+        self.is_idle = true;
+        Ok(())
     }
 
     pub fn chosen(&self) -> Vec<Command> {
@@ -154,6 +152,23 @@ impl MenuBar {
             }
         }
     }
+}
+
+fn build() -> muda::Result<(Menu, Builder)> {
+    let mut builder = Builder::default();
+    let menu = Menu::with_items(&[
+        &builder.application_menu()?,
+        &builder.file_menu()?,
+        &builder.edit_menu()?,
+        &builder.view_menu()?,
+    ])?;
+    let window = window_menu()?;
+    let help = builder.help_menu()?;
+    menu.append_items(&[&window, &help])?;
+    menu.init_for_nsapp();
+    window.set_as_windows_menu_for_nsapp();
+    help.set_as_help_menu_for_nsapp();
+    Ok((menu, builder))
 }
 
 #[derive(Default)]
@@ -179,29 +194,38 @@ impl Builder {
             version: Some(String::new()),
             short_version: Some(env!("CARGO_PKG_VERSION").to_owned()),
             copyright: Some(COPYRIGHT.to_owned()),
-            credits: Some(CREDITS.to_owned()),
+            credits: Some(tr!(
+                "Yet another Update Manager for macOS\n\nDeveloped by\nSandro Schmidt\nand \
+                 Claude (Anthropic)",
+                "Yet another Update Manager for macOS\n\nEntwickelt von\nSandro Schmidt\nund \
+                 Claude (Anthropic)"
+            )),
             ..AboutMetadata::default()
         };
         let settings = entry(
-            "Einstellungen …",
+            tr!("Settings …", "Einstellungen …"),
             Command::Show(Page::Settings),
             Some(Code::Comma),
         );
         // Unlike the usual entry this one lets a running update finish.
-        let quit = entry("YaUMM beenden", Command::Close, Some(Code::KeyQ));
+        let quit = entry(
+            tr!("Quit YaUMM", "YaUMM beenden"),
+            Command::Close,
+            Some(Code::KeyQ),
+        );
         Submenu::with_items(
             NAME,
             true,
             &[
-                &PredefinedMenuItem::about(Some("Über YaUMM"), Some(about)),
+                &PredefinedMenuItem::about(Some(&tr!("About YaUMM", "Über YaUMM")), Some(about)),
                 &PredefinedMenuItem::separator(),
                 &self.item(settings),
                 &PredefinedMenuItem::separator(),
-                &PredefinedMenuItem::services(Some("Dienste")),
+                &PredefinedMenuItem::services(Some(&tr!("Services", "Dienste"))),
                 &PredefinedMenuItem::separator(),
-                &PredefinedMenuItem::hide(Some("YaUMM ausblenden")),
-                &PredefinedMenuItem::hide_others(Some("Andere ausblenden")),
-                &PredefinedMenuItem::show_all(Some("Alle einblenden")),
+                &PredefinedMenuItem::hide(Some(&tr!("Hide YaUMM", "YaUMM ausblenden"))),
+                &PredefinedMenuItem::hide_others(Some(&tr!("Hide Others", "Andere ausblenden"))),
+                &PredefinedMenuItem::show_all(Some(&tr!("Show All", "Alle einblenden"))),
                 &PredefinedMenuItem::separator(),
                 &self.item(quit),
             ],
@@ -209,16 +233,31 @@ impl Builder {
     }
 
     fn file_menu(&mut self) -> muda::Result<Submenu> {
-        let check = entry("Erneut prüfen", Command::Check, Some(Code::KeyR));
+        let check = entry(
+            tr!("Check again", "Erneut prüfen"),
+            Command::Check,
+            Some(Code::KeyR),
+        );
         let show = shifted(
-            "Download-Ordner im Finder zeigen",
+            tr!(
+                "Show Download Folder in Finder",
+                "Download-Ordner im Finder zeigen"
+            ),
             Command::ShowDownloads,
             Code::KeyD,
         );
-        let choose = entry("Download-Ordner ändern …", Command::ChooseFolder, None);
-        let close = entry("Fenster schließen", Command::Close, Some(Code::KeyW));
+        let choose = entry(
+            tr!("Change Download Folder …", "Download-Ordner ändern …"),
+            Command::ChooseFolder,
+            None,
+        );
+        let close = entry(
+            tr!("Close Window", "Fenster schließen"),
+            Command::Close,
+            Some(Code::KeyW),
+        );
         Submenu::with_items(
-            "Ablage",
+            tr!("File", "Ablage"),
             true,
             &[
                 &self.item(check),
@@ -232,19 +271,39 @@ impl Builder {
     }
 
     fn edit_menu(&mut self) -> muda::Result<Submenu> {
-        let undo = entry("Widerrufen", Command::Edit(Edit::Undo), Some(Code::KeyZ));
-        let redo = shifted("Wiederholen", Command::Edit(Edit::Redo), Code::KeyZ);
-        let cut = entry("Ausschneiden", Command::Edit(Edit::Cut), Some(Code::KeyX));
-        let copy = entry("Kopieren", Command::Edit(Edit::Copy), Some(Code::KeyC));
-        let paste = entry("Einsetzen", Command::Edit(Edit::Paste), Some(Code::KeyV));
+        let undo = entry(
+            tr!("Undo", "Widerrufen"),
+            Command::Edit(Edit::Undo),
+            Some(Code::KeyZ),
+        );
+        let redo = shifted(
+            tr!("Redo", "Wiederholen"),
+            Command::Edit(Edit::Redo),
+            Code::KeyZ,
+        );
+        let cut = entry(
+            tr!("Cut", "Ausschneiden"),
+            Command::Edit(Edit::Cut),
+            Some(Code::KeyX),
+        );
+        let copy = entry(
+            tr!("Copy", "Kopieren"),
+            Command::Edit(Edit::Copy),
+            Some(Code::KeyC),
+        );
+        let paste = entry(
+            tr!("Paste", "Einsetzen"),
+            Command::Edit(Edit::Paste),
+            Some(Code::KeyV),
+        );
         let all = entry(
-            "Alles auswählen",
+            tr!("Select All", "Alles auswählen"),
             Command::Edit(Edit::SelectAll),
             Some(Code::KeyA),
         );
-        let search = entry("Suchen", Command::Search, Some(Code::KeyF));
+        let search = entry(tr!("Search", "Suchen"), Command::Search, Some(Code::KeyF));
         Submenu::with_items(
-            "Bearbeiten",
+            tr!("Edit", "Bearbeiten"),
             true,
             &[
                 &self.item(undo),
@@ -262,28 +321,40 @@ impl Builder {
 
     fn view_menu(&mut self) -> muda::Result<Submenu> {
         let pages = [
-            ("Updates", Page::Updates, Code::Digit1),
-            ("Alle Programme", Page::Software, Code::Digit2),
-            ("Backups", Page::Backups, Code::Digit3),
-            ("Protokoll", Page::Log, Code::Digit4),
+            ("Updates".to_owned(), Page::Updates, Code::Digit1),
+            (
+                tr!("All software", "Alle Programme"),
+                Page::Software,
+                Code::Digit2,
+            ),
+            ("Backups".to_owned(), Page::Backups, Code::Digit3),
+            (tr!("Log", "Protokoll"), Page::Log, Code::Digit4),
         ]
         .map(|(title, page, key)| self.item(entry(title, Command::Show(page), Some(key))));
-        let menu = Submenu::new("Darstellung", true);
+        let menu = Submenu::new(tr!("View", "Darstellung"), true);
         let pages: Vec<&dyn IsMenuItem> = pages.iter().map(|page| page as _).collect();
         menu.append_items(&pages)?;
         menu.append_items(&[
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::fullscreen(Some("Vollbildmodus")),
+            &PredefinedMenuItem::fullscreen(Some(&tr!("Enter Full Screen", "Vollbildmodus"))),
         ])?;
         Ok(menu)
     }
 
     fn help_menu(&mut self) -> muda::Result<Submenu> {
-        let project = entry("YaUMM auf GitHub", Command::OpenProjectPage, None);
-        let issues = entry("Problem melden", Command::OpenIssues, None);
-        let licenses = entry("Lizenzen", Command::OpenLicenses, None);
+        let project = entry(
+            tr!("YaUMM on GitHub", "YaUMM auf GitHub"),
+            Command::OpenProjectPage,
+            None,
+        );
+        let issues = entry(
+            tr!("Report a Problem", "Problem melden"),
+            Command::OpenIssues,
+            None,
+        );
+        let licenses = entry(tr!("Licenses", "Lizenzen"), Command::OpenLicenses, None);
         Submenu::with_items(
-            "Hilfe",
+            tr!("Help", "Hilfe"),
             true,
             &[
                 &self.item(project),
@@ -297,13 +368,16 @@ impl Builder {
 
 fn window_menu() -> muda::Result<Submenu> {
     Submenu::with_items(
-        "Fenster",
+        tr!("Window", "Fenster"),
         true,
         &[
-            &PredefinedMenuItem::minimize(Some("Im Dock ablegen")),
-            &PredefinedMenuItem::maximize(Some("Zoomen")),
+            &PredefinedMenuItem::minimize(Some(&tr!("Minimize", "Im Dock ablegen"))),
+            &PredefinedMenuItem::maximize(Some(&tr!("Zoom", "Zoomen"))),
             &PredefinedMenuItem::separator(),
-            &PredefinedMenuItem::bring_all_to_front(Some("Alle nach vorne bringen")),
+            &PredefinedMenuItem::bring_all_to_front(Some(&tr!(
+                "Bring All to Front",
+                "Alle nach vorne bringen"
+            ))),
         ],
     )
 }

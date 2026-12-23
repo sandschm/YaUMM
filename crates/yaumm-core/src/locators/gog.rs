@@ -7,6 +7,7 @@ use crate::fetch::{DownloadLocator, FetchError};
 use crate::gog::{GogClient, GogSession, Installer};
 use crate::secrets::SecretStore;
 use crate::signature::Publisher;
+use crate::tr;
 
 const FOLDER: &str = "gog";
 const FALLBACK_LANGUAGE: &str = "en";
@@ -28,10 +29,16 @@ impl<S: SecretStore> GogLocator<S> {
 impl<S: SecretStore> DownloadLocator for GogLocator<S> {
     fn locate(&self, entry: &CheckEntry) -> Result<Vec<DownloadRequest>, FetchError> {
         let (id, language) = split_package(package(entry)?).ok_or_else(|| {
-            FetchError::NotAvailable("Die Spielnummer von GOG ist unbekannt".to_owned())
+            FetchError::NotAvailable(tr!(
+                "The GOG number of the game is unknown",
+                "Die Spielnummer von GOG ist unbekannt"
+            ))
         })?;
         let installer = choose(self.client.mac_installers(id)?, language).ok_or_else(|| {
-            FetchError::NotAvailable("GOG bietet keinen Installer für macOS an".to_owned())
+            FetchError::NotAvailable(tr!(
+                "GOG offers no installer for macOS",
+                "GOG bietet keinen Installer für macOS an"
+            ))
         })?;
         let access_token = self.session.access_token()?;
         installer
@@ -40,7 +47,10 @@ impl<S: SecretStore> DownloadLocator for GogLocator<S> {
             .map(|file| {
                 let download = self.client.resolve(file, &access_token)?;
                 let name = file_name_of(&download.url).ok_or_else(|| {
-                    FetchError::NotAvailable("GOG nennt keinen Dateinamen".to_owned())
+                    FetchError::NotAvailable(tr!(
+                        "GOG gives no file name",
+                        "GOG nennt keinen Dateinamen"
+                    ))
                 })?;
                 Ok(DownloadRequest {
                     checksum: self.client.checksum(&download)?,

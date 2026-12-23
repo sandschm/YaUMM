@@ -16,7 +16,9 @@ use std::process::Command;
 use anyhow::anyhow;
 use eframe::egui;
 use winit::platform::macos::EventLoopBuilderExtMacOS;
+use yaumm_core::i18n::{self, Language};
 use yaumm_core::settings::Settings;
+use yaumm_core::tr;
 
 use crate::wiring;
 use menu::{Command as MenuCommand, MenuBar};
@@ -44,7 +46,12 @@ pub fn run() -> anyhow::Result<()> {
         options,
         Box::new(|creation| Ok(Box::new(Window::new(&creation.egui_ctx)?))),
     );
-    result.map_err(|error| anyhow!("Das Fenster ließ sich nicht öffnen: {error}"))
+    result.map_err(|error| {
+        anyhow!(tr!(
+            "The window could not be opened: {error}",
+            "Das Fenster ließ sich nicht öffnen: {error}"
+        ))
+    })
 }
 
 struct Window {
@@ -52,6 +59,7 @@ struct Window {
     worker: Worker,
     menu: MenuBar,
     may_close: bool,
+    context: egui::Context,
 }
 
 impl Window {
@@ -62,7 +70,14 @@ impl Window {
             worker: Worker::start(context.clone()),
             menu: MenuBar::install(context.clone())?,
             may_close: false,
+            context: context.clone(),
         };
+        window.model.system_language = wiring::system_language();
+        match wiring::settings() {
+            Ok(settings) => window.model.settings = settings,
+            Err(error) => window.model.apply(Event::Notice(error.to_string())),
+        }
+        style::set_theme(context, window.model.settings.theme);
         window.refresh_folders();
         // Checking changes nothing, so it can start right away.
         window.perform(Action::Check);
@@ -72,7 +87,7 @@ impl Window {
     fn refresh_folders(&mut self) {
         match wiring::download_directory() {
             Ok(folder) => self.model.download_folder = folder,
-            Err(error) => self.model.apply(Event::Notice(format!("{error:#}"))),
+            Err(error) => self.model.apply(Event::Notice(format!("{error}"))),
         }
         if let Ok(store) = wiring::backup_store() {
             store.folder().clone_into(&mut self.model.backup_folder);
@@ -105,6 +120,11 @@ impl Window {
             Action::GogStatus => self.work_on(Task::GogStatus),
             Action::GogLogout => self.work_on(Task::GogLogout),
             Action::ChooseFolder => self.choose_folder(),
+            Action::SetLanguage(language) => self.set_language(language),
+            Action::SetTheme(theme) => {
+                self.change_settings(|settings| settings.theme = theme);
+                style::set_theme(&self.context, theme);
+            }
             Action::ShowInFinder(path) => open(&path),
         }
     }
@@ -139,20 +159,29 @@ impl Window {
         self.worker.send(task);
     }
 
+    fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) {
+        match wiring::change_settings(change) {
+            Ok(settings) => self.model.settings = settings,
+            Err(error) => self.model.apply(Event::Notice(error.to_string())),
+        }
+    }
+
+    fn set_language(&mut self, language: Option<Language>) {
+        self.change_settings(|settings| settings.language = language);
+        i18n::set_current(language.unwrap_or(self.model.system_language));
+        if let Err(error) = self.menu.rebuild() {
+            self.model.apply(Event::Notice(error.to_string()));
+        }
+    }
+
     fn choose_folder(&mut self) {
         let Some(folder) = rfd::FileDialog::new()
-            .set_title("Ordner für Downloads")
+            .set_title(tr!("Folder for downloads", "Ordner für Downloads"))
             .pick_folder()
         else {
             return;
         };
-        let settings = Settings {
-            download_directory: Some(folder),
-        };
-        let result = wiring::settings_file().and_then(|file| Ok(settings.save(&file)?));
-        if let Err(error) = result {
-            self.model.apply(Event::Notice(format!("{error:#}")));
-        }
+        self.change_settings(|settings| settings.download_directory = Some(folder));
         self.refresh_folders();
     }
 
@@ -166,9 +195,10 @@ impl Window {
         context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         self.may_close = true;
         self.perform(Action::Stop);
-        self.model.notice = Some(
-            "Das laufende Update wird noch beendet. Erneutes Schließen bricht es ab.".to_owned(),
-        );
+        self.model.notice = Some(tr!(
+            "The current update is being finished. Closing again aborts it.",
+            "Das laufende Update wird noch beendet. Erneutes Schließen bricht es ab."
+        ));
     }
 }
 
@@ -206,7 +236,7 @@ fn open_licenses() {
 /// `packaging/bundle.sh` collects the texts of all libraries in this file.
 fn licenses_file(executable: &Path) -> Option<PathBuf> {
     let contents = executable.parent()?.parent()?;
-    Some(contents.join("Resources/Lizenzen.txt")).filter(|file| file.exists())
+    Some(contents.join("Resources/Licenses.txt")).filter(|file| file.exists())
 }
 
 /// Opens a folder in Finder or a page in the browser.
@@ -230,10 +260,10 @@ mod tests {
         assert_eq!(licenses_file(&executable), None);
         let resources = app.path().join("Contents/Resources");
         fs::create_dir_all(&resources).unwrap();
-        fs::write(resources.join("Lizenzen.txt"), "MIT").unwrap();
+        fs::write(resources.join("Licenses.txt"), "MIT").unwrap();
         assert_eq!(
             licenses_file(&executable),
-            Some(resources.join("Lizenzen.txt"))
+            Some(resources.join("Licenses.txt"))
         );
     }
 }

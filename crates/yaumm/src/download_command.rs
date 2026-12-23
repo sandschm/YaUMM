@@ -8,8 +8,8 @@ use anyhow::{Context, bail};
 use yaumm_core::check::CheckEntry;
 use yaumm_core::download::Progress;
 use yaumm_core::fetch::{FetchedFile, Trust};
-use yaumm_core::settings::Settings;
 use yaumm_core::signature::SignatureVerdict;
+use yaumm_core::tr;
 
 use crate::selection::{self, Selection};
 use crate::wiring::{self, Environment, Fetcher};
@@ -23,7 +23,7 @@ pub fn run(selection: &Selection, directory: Option<PathBuf>) -> anyhow::Result<
     let fetcher = environment.update_fetcher(directory.clone())?;
     let report = environment.check();
     for warning in &report.warnings {
-        eprintln!("Warnung: {warning}");
+        eprintln!("{}", tr!("Warning: {warning}", "Warnung: {warning}"));
     }
     let entries = if selection.all {
         let entries = selection::outdated(&report.entries, selection.major);
@@ -32,8 +32,14 @@ pub fn run(selection: &Selection, directory: Option<PathBuf>) -> anyhow::Result<
             .partition(|entry| fetcher.supports(entry.source));
         if !skipped.is_empty() {
             println!(
-                "{} Updates aus App Store und Homebrew-Formeln lassen sich nicht in den Ordner laden.",
-                skipped.len()
+                "{}",
+                tr!(
+                    "{} updates from the App Store and Homebrew formulae cannot be downloaded to \
+                     the folder.",
+                    "{} Updates aus App Store und Homebrew-Formeln lassen sich nicht in den \
+                     Ordner laden.",
+                    skipped.len()
+                )
             );
         }
         available
@@ -41,7 +47,15 @@ pub fn run(selection: &Selection, directory: Option<PathBuf>) -> anyhow::Result<
         selection::by_names(&report.entries, &selection.names)?
     };
     let entries = selection::without_duplicates(entries);
-    println!("{} Downloads nach {}", entries.len(), directory.display());
+    println!(
+        "{}",
+        tr!(
+            "{} downloads to {}",
+            "{} Downloads nach {}",
+            entries.len(),
+            directory.display()
+        )
+    );
     download(&fetcher, &entries)
 }
 
@@ -61,13 +75,17 @@ pub fn download(fetcher: &Fetcher, entries: &[&CheckEntry]) -> anyhow::Result<()
                 }
             }
             Err(error) => {
-                println!("  Fehler: {error}");
+                println!("{}", tr!("  Error: {error}", "  Fehler: {error}"));
                 problems += 1;
             }
         }
     }
     if problems > 0 {
-        bail!("{problems} von {} Downloads mit Problemen", entries.len());
+        bail!(tr!(
+            "{problems} of {} downloads with problems",
+            "{problems} von {} Downloads mit Problemen",
+            entries.len()
+        ));
     }
     Ok(())
 }
@@ -77,38 +95,50 @@ pub fn folder(directory: Option<PathBuf>) -> anyhow::Result<()> {
     if let Some(directory) = directory {
         let directory = absolute(&directory)?;
         if directory.exists() && !directory.is_dir() {
-            bail!("{} ist kein Ordner", directory.display());
+            bail!(tr!(
+                "{} is not a folder",
+                "{} ist kein Ordner",
+                directory.display()
+            ));
         }
-        let file = wiring::settings_file()?;
-        let settings = Settings {
-            download_directory: Some(directory),
-        };
-        settings.save(&file)?;
+        wiring::change_settings(|settings| settings.download_directory = Some(directory))?;
     }
     println!("{}", wiring::download_directory()?.display());
     Ok(())
 }
 
 pub fn absolute(path: &Path) -> anyhow::Result<PathBuf> {
-    std::path::absolute(path).context("Ungültiger Ordner")
+    std::path::absolute(path).with_context(|| tr!("Invalid folder", "Ungültiger Ordner"))
 }
 
 pub fn describe(file: &FetchedFile) -> String {
     let checksum = if file.has_checksum {
-        "Prüfsumme stimmt"
+        tr!("checksum matches", "Prüfsumme stimmt")
     } else {
-        "keine Prüfsumme verfügbar"
+        tr!("no checksum available", "keine Prüfsumme verfügbar")
     };
     let signature = match &file.signature {
-        SignatureVerdict::Expected { team } => format!("Hersteller bestätigt ({team})"),
-        SignatureVerdict::Signed { team } => format!("signiert von {team}, kein Vergleich möglich"),
-        SignatureVerdict::NotComparable { reason } => format!("Hersteller nicht prüfbar: {reason}"),
+        SignatureVerdict::Expected { team } => tr!(
+            "publisher confirmed ({team})",
+            "Hersteller bestätigt ({team})"
+        ),
+        SignatureVerdict::Signed { team } => tr!(
+            "signed by {team}, no comparison possible",
+            "signiert von {team}, kein Vergleich möglich"
+        ),
+        SignatureVerdict::NotComparable { reason } => tr!(
+            "publisher cannot be checked: {reason}",
+            "Hersteller nicht prüfbar: {reason}"
+        ),
         SignatureVerdict::Rejected { reason } => reason.clone(),
     };
     let verdict = match file.trust() {
-        Trust::Verified => "Geprüft",
-        Trust::Unverified => "UNGEPRÜFT",
-        Trust::Rejected => "ABGELEHNT, bitte nicht installieren",
+        Trust::Verified => tr!("Verified", "Geprüft"),
+        Trust::Unverified => tr!("NOT VERIFIED", "UNGEPRÜFT"),
+        Trust::Rejected => tr!(
+            "REJECTED, please do not install",
+            "ABGELEHNT, bitte nicht installieren"
+        ),
     };
     format!("{verdict}: {checksum}, {signature}")
 }
@@ -137,7 +167,11 @@ impl ProgressDisplay {
         self.last = Some(Instant::now());
         let received = progress.received / MEBIBYTE;
         let text = match progress.total {
-            Some(total) => format!("{received} von {} MB", total / MEBIBYTE),
+            Some(total) => tr!(
+                "{received} of {} MB",
+                "{received} von {} MB",
+                total / MEBIBYTE
+            ),
             None => format!("{received} MB"),
         };
         eprint!("\r  {text}   ");

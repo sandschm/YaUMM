@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{Context, bail};
 use yaumm_core::check::{CheckEntry, UpdateStatus};
+use yaumm_core::tr;
 
 /// Which updates the user asked for.
 pub struct Selection {
@@ -46,7 +47,9 @@ pub fn by_names<'a>(
             let entry = entries
                 .iter()
                 .find(|entry| entry.path.as_deref() == Some(path))
-                .with_context(|| format!("{name} ist keine bekannte App"))?;
+                .with_context(|| {
+                    tr!("{name} is not a known app", "{name} ist keine bekannte App")
+                })?;
             selected.push(entry);
             continue;
         }
@@ -56,11 +59,18 @@ pub fn by_names<'a>(
             let different = without_duplicates(found.clone());
             if different.len() > 1 {
                 let names: Vec<&str> = different.iter().map(|entry| entry.name.as_str()).collect();
-                bail!("'{name}' ist nicht eindeutig: {}", names.join(", "));
+                bail!(tr!(
+                    "'{name}' is ambiguous: {}",
+                    "'{name}' ist nicht eindeutig: {}",
+                    names.join(", ")
+                ));
             }
         }
         if found.is_empty() {
-            bail!("'{name}' ist nicht installiert");
+            bail!(tr!(
+                "'{name}' is not installed",
+                "'{name}' ist nicht installiert"
+            ));
         }
         selected.extend(found);
     }

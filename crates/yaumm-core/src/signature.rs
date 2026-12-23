@@ -10,6 +10,7 @@ use thiserror::Error;
 
 use crate::inventory;
 use crate::package::{self, OpenedPackage, PackageFormat};
+use crate::tr;
 
 /// Only certificates that Apple issued for distribution outside its store.
 /// Everything a stranger can create without Apple fails here.
@@ -59,7 +60,7 @@ impl SignatureVerdict {
 }
 
 #[derive(Debug, Error)]
-#[error("Signatur nicht prüfbar: {0}")]
+#[error("{}", tr!("Signature could not be checked: {}", "Signatur nicht prüfbar: {}", .0))]
 pub struct SignatureError(#[from] io::Error);
 
 pub trait SignatureVerifier {
@@ -88,14 +89,16 @@ impl SignatureVerifier for AppleVerifier {
         let signers = match signers(file, publisher)? {
             Content::Signable(signers) => signers,
             Content::LicenseRequired => {
-                return Ok(SignatureVerdict::not_comparable(
-                    "Öffnet sich erst nach Zustimmung zu einer Lizenz",
-                ));
+                return Ok(SignatureVerdict::not_comparable(tr!(
+                    "Only opens after agreeing to a license",
+                    "Öffnet sich erst nach Zustimmung zu einer Lizenz"
+                )));
             }
             Content::Unreadable => {
-                return Ok(SignatureVerdict::rejected(
-                    "Das Paket lässt sich nicht öffnen",
-                ));
+                return Ok(SignatureVerdict::rejected(tr!(
+                    "The package cannot be opened",
+                    "Das Paket lässt sich nicht öffnen"
+                )));
             }
         };
         Ok(judge(expected_team, signers))
@@ -112,13 +115,21 @@ enum Content {
 
 fn judge(expected_team: Option<String>, signers: Vec<Option<String>>) -> SignatureVerdict {
     let Some(first) = signers.first() else {
-        return SignatureVerdict::not_comparable("Enthält nichts, das signiert sein könnte");
+        return SignatureVerdict::not_comparable(tr!(
+            "Contains nothing that could be signed",
+            "Enthält nichts, das signiert sein könnte"
+        ));
     };
     match expected_team {
         Some(expected) => {
             if let Some(other) = signers.iter().find(|team| team.as_ref() != Some(&expected)) {
-                let found = other.as_deref().unwrap_or("keine gültige Signatur");
-                SignatureVerdict::rejected(format!("Erwartet {expected}, gefunden: {found}"))
+                let found = other
+                    .clone()
+                    .unwrap_or_else(|| tr!("no valid signature", "keine gültige Signatur"));
+                SignatureVerdict::rejected(tr!(
+                    "Expected {expected}, found: {found}",
+                    "Erwartet {expected}, gefunden: {found}"
+                ))
             } else {
                 SignatureVerdict::Expected { team: expected }
             }
@@ -127,7 +138,10 @@ fn judge(expected_team: Option<String>, signers: Vec<Option<String>>) -> Signatu
             Some(team) if signers.iter().all(|other| other == first) => {
                 SignatureVerdict::Signed { team: team.clone() }
             }
-            _ => SignatureVerdict::not_comparable("Keine gültige Apple-Signatur"),
+            _ => SignatureVerdict::not_comparable(tr!(
+                "No valid Apple signature",
+                "Keine gültige Apple-Signatur"
+            )),
         },
     }
 }

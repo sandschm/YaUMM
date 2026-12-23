@@ -8,6 +8,7 @@ use std::process::Command;
 use super::{InstallError, InstallOutcome, Installer, ProgramRunner};
 use crate::check::{CheckEntry, SourceKind, UpdateStatus};
 use crate::fetch::FetchedFile;
+use crate::tr;
 
 pub struct HomebrewInstaller {
     brew: PathBuf,
@@ -58,10 +59,9 @@ impl Installer for HomebrewInstaller {
         entry: &CheckEntry,
         _: &[FetchedFile],
     ) -> Result<InstallOutcome, InstallError> {
-        let package = entry
-            .package
-            .as_deref()
-            .ok_or_else(|| InstallError::NotPossible("Paketname unbekannt".to_owned()))?;
+        let package = entry.package.as_deref().ok_or_else(|| {
+            InstallError::NotPossible(tr!("Package name unknown", "Paketname unbekannt"))
+        })?;
         let kind = match entry.source {
             SourceKind::HomebrewFormula => "--formula",
             _ => "--cask",
@@ -74,8 +74,10 @@ impl Installer for HomebrewInstaller {
             // packages went wrong afterwards.
             Err(InstallError::Command(_)) if self.has_new_version(entry, package) => {
                 Ok(InstallOutcome::InstalledWithProblem {
-                    hint: "Homebrew meldet danach ein Problem mit anderen Paketen, siehe oben"
-                        .to_owned(),
+                    hint: tr!(
+                        "Homebrew then reports a problem with other packages, see above",
+                        "Homebrew meldet danach ein Problem mit anderen Paketen, siehe oben"
+                    ),
                 })
             }
             Err(error) => Err(error),
@@ -118,7 +120,7 @@ impl<R: ProgramRunner> Installer for WindowedHomebrewInstaller<R> {
         self.runner
             .run(Command::new("/usr/bin/open").arg(&script))?;
         Ok(InstallOutcome::HandedOver {
-            hint: "Bitte im Terminal abschließen".to_owned(),
+            hint: tr!("Please finish in Terminal", "Bitte im Terminal abschließen"),
         })
     }
 }
@@ -131,7 +133,10 @@ fn terminal_script(brew: &Path, package: &str) -> Result<PathBuf, InstallError> 
     };
     let brew = brew.to_string_lossy();
     if !is_plain(package) || !is_plain(&brew) {
-        return Err(InstallError::NotPossible("Ungültiger Paketname".to_owned()));
+        return Err(InstallError::NotPossible(tr!(
+            "Invalid package name",
+            "Ungültiger Paketname"
+        )));
     }
     let script = tempfile::Builder::new()
         .prefix("yaumm-")

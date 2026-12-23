@@ -2,7 +2,7 @@
 
 use std::fs;
 
-use crate::check::{AppSource, CheckError, SourceKind, UpdateStatus};
+use crate::check::{AppSource, CheckError, Reason, SourceKind, UpdateStatus};
 use crate::inventory::InstalledApp;
 
 /// Safari appears in `/Applications` as a link into the system volume.
@@ -19,7 +19,7 @@ impl AppSource for SystemSource {
     }
 
     fn check(&self, apps: &[&InstalledApp]) -> Result<Vec<UpdateStatus>, CheckError> {
-        let status = UpdateStatus::unknown("Wird mit macOS aktualisiert");
+        let status = UpdateStatus::unknown(Reason::UpdatedWithMacos);
         Ok(vec![status; apps.len()])
     }
 }

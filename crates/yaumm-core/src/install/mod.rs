@@ -18,6 +18,7 @@ use thiserror::Error;
 
 use crate::check::{CheckEntry, SourceKind};
 use crate::fetch::FetchedFile;
+use crate::tr;
 
 pub use app_bundle::AppBundleInstaller;
 pub use backup::{Backup, BackupStore};
@@ -30,17 +31,17 @@ pub use sdkman::SdkmanInstaller;
 
 #[derive(Debug, Error)]
 pub enum InstallError {
-    #[error("{0} läuft gerade")]
+    #[error("{}", tr!("{} is running", "{} läuft gerade", .0))]
     Running(String),
     #[error("{0}")]
     NotPossible(String),
-    #[error("{0}. Die bisherige Version ist unverändert")]
+    #[error("{}", tr!("{}. The previous version is unchanged", "{}. Die bisherige Version ist unverändert", .0))]
     Refused(String),
-    #[error("Eine andere Installation von YaUMM läuft noch")]
+    #[error("{}", tr!("Another installation by YaUMM is still in progress", "Eine andere Installation von YaUMM läuft noch"))]
     Busy,
-    #[error("'{0}' ist fehlgeschlagen")]
+    #[error("{}", tr!("'{}' failed", "'{}' ist fehlgeschlagen", .0))]
     Command(String),
-    #[error("Dateizugriff fehlgeschlagen: {0}")]
+    #[error("{}", tr!("File access failed: {}", "Dateizugriff fehlgeschlagen: {}", .0))]
     Io(#[from] io::Error),
 }
 

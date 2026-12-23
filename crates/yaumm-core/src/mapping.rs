@@ -1,12 +1,14 @@
-//! Reviewed exceptions for matching apps with the catalogue.
+//! Reviewed exceptions for matching apps with the catalog.
 
 use std::collections::HashMap;
 
 use serde::Deserialize;
 
+use crate::check::Reason;
+
 const BUILT_IN: &str = include_str!("mapping.toml");
 
-/// How a particular app relates to its catalogue entry.
+/// How a particular app relates to its catalog entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
@@ -21,7 +23,7 @@ pub struct Rule {
     /// Number of components that both sides have in common.
     pub compare_components: Option<usize>,
     /// Why versions of this app cannot be compared.
-    pub incomparable: Option<String>,
+    pub incomparable: Option<Reason>,
 }
 
 /// Rules by bundle ID.

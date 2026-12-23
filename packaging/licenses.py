@@ -85,34 +85,34 @@ def main():
 
     users_by_text, without_text = {}, []
     for (name, version), package in sorted(packages.items()):
-        title = f"{name} {version} ({package['license'] or 'siehe Text'}) {package['repository'] or ''}".strip()
+        title = f"{name} {version} ({package['license'] or 'see text'}) {package['repository'] or ''}".strip()
         texts = license_texts(package)
         if not texts:
             if not re.search(r"MIT|Apache-2\.0", package["license"] or ""):
-                sys.exit(f"Für {title} fehlt der Lizenztext")
+                sys.exit(f"The license text of {title} is missing")
             authors = ", ".join(re.sub(r"\s*<[^>]*>", "", author) for author in package["authors"])
-            without_text.append(f"{title}\n  {authors or 'Autoren siehe Adresse'}")
+            without_text.append(f"{title}\n  {authors or 'For the authors see the address'}")
         for text in texts:
             users_by_text.setdefault(text, []).append(title)
     rust, standard = rust_texts()
     for text in [rust] + standard:
-        users_by_text.setdefault(text, []).append("Rust-Standardbibliothek https://www.rust-lang.org")
+        users_by_text.setdefault(text, []).append("Rust standard library https://www.rust-lang.org")
 
     parts = [
         "YaUMM\n\n" + Path("LICENSE").read_text(encoding="utf-8").strip(),
-        "Verwendete Bibliotheken\n\nYaUMM enthält die folgenden Bibliotheken. Ihr Quelltext ist unter den "
-        "genannten Adressen und auf https://crates.io erhältlich.",
+        "Libraries\n\nYaUMM contains the following libraries. Their source code is available at the "
+        "addresses given here and at https://crates.io.",
     ]
     parts += ["\n".join(users) + "\n\n" + text for text, users in users_by_text.items()]
     if without_text:
         parts.append(
-            "Diese Bibliotheken nennen ihre Lizenz, liefern aber keinen eigenen Text mit:\n\n"
+            "These libraries state their license, but do not ship a text of their own:\n\n"
             + "\n".join(without_text)
-            + "\n\nJe nach Angabe gilt einer dieser Texte:\n\n"
+            + "\n\nDepending on what they state, one of these texts applies:\n\n"
             + "\n\n".join(standard)
         )
     output.write_text(f"\n\n{RULE}\n\n".join(parts) + "\n", encoding="utf-8")
-    print(f"{len(packages)} Bibliotheken, {len(users_by_text)} Texte, {len(without_text)} ohne eigenen Text")
+    print(f"{len(packages)} libraries, {len(users_by_text)} texts, {len(without_text)} without a text of their own")
 
 
 main()

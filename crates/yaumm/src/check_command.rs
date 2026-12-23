@@ -1,6 +1,7 @@
 //! The `check` command.
 
 use yaumm_core::check::{CheckEntry, Report, UpdateStatus};
+use yaumm_core::tr;
 
 use crate::wiring::Environment;
 
@@ -37,19 +38,22 @@ fn print_table(report: &Report, all: bool) {
     }
     println!("\n{}", summary(&report.entries));
     for warning in &report.warnings {
-        eprintln!("Warnung: {warning}");
+        eprintln!("{}", tr!("Warning: {warning}", "Warnung: {warning}"));
     }
 }
 
 fn describe(status: &UpdateStatus) -> String {
     match status {
-        UpdateStatus::UpToDate => "aktuell".to_owned(),
+        UpdateStatus::UpToDate => tr!("up to date", "aktuell"),
         UpdateStatus::Outdated {
             latest,
             major: true,
-        } => format!("-> {latest} (neue Hauptversion)"),
+        } => tr!(
+            "-> {latest} (new major version)",
+            "-> {latest} (neue Hauptversion)"
+        ),
         UpdateStatus::Outdated { latest, .. } => format!("-> {latest}"),
-        UpdateStatus::Discontinued => "wird nicht mehr angeboten".to_owned(),
+        UpdateStatus::Discontinued => tr!("no longer offered", "wird nicht mehr angeboten"),
         UpdateStatus::Unknown { reason } => format!("? {reason}"),
     }
 }
@@ -61,7 +65,8 @@ fn summary(entries: &[CheckEntry]) -> String {
             .filter(|entry| matches(&entry.status))
             .count()
     };
-    format!(
+    tr!(
+        "{} checked: {} with an update, {} up to date, {} discontinued, {} unclear",
         "{} geprüft: {} mit Update, {} aktuell, {} eingestellt, {} unklar",
         entries.len(),
         count(|status| matches!(status, UpdateStatus::Outdated { .. })),

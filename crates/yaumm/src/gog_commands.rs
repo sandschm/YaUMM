@@ -5,9 +5,10 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, bail};
-use yaumm_core::check::{CheckEntry, SourceKind, UpdateStatus};
+use yaumm_core::check::{CheckEntry, Reason, SourceKind, UpdateStatus};
 use yaumm_core::gog::GogClient;
 use yaumm_core::secrets::Secret;
+use yaumm_core::tr;
 
 use crate::{download_command, login_window, wiring};
 
@@ -15,7 +16,13 @@ const MEBIBYTE: u64 = 1024 * 1024;
 
 pub fn login() -> anyhow::Result<()> {
     log_in()?;
-    println!("Bei GOG angemeldet. Das Token liegt im Schlüsselbund.");
+    println!(
+        "{}",
+        tr!(
+            "Signed in to GOG. The token is in the keychain.",
+            "Bei GOG angemeldet. Das Token liegt im Schlüsselbund."
+        )
+    );
     Ok(())
 }
 
@@ -28,13 +35,25 @@ pub fn log_in() -> anyhow::Result<()> {
 
 pub fn status() -> anyhow::Result<()> {
     wiring::gog_session()?.access_token()?;
-    println!("Die Anmeldung bei GOG ist gültig.");
+    println!(
+        "{}",
+        tr!(
+            "The GOG sign-in is valid.",
+            "Die Anmeldung bei GOG ist gültig."
+        )
+    );
     Ok(())
 }
 
 pub fn logout() -> anyhow::Result<()> {
     wiring::gog_session()?.logout()?;
-    println!("Die Anmeldung wurde von diesem Mac entfernt.");
+    println!(
+        "{}",
+        tr!(
+            "The sign-in was removed from this Mac.",
+            "Die Anmeldung wurde von diesem Mac entfernt."
+        )
+    );
     Ok(())
 }
 
@@ -56,12 +75,12 @@ pub fn installers(product_id: u64) -> anyhow::Result<()> {
 pub fn download(product_id: u64, language: &str, directory: Option<PathBuf>) -> anyhow::Result<()> {
     let directory = directory.map_or_else(wiring::download_directory, Ok)?;
     let entry = CheckEntry {
-        name: format!("GOG-Spiel {product_id}"),
+        name: tr!("GOG game {product_id}", "GOG-Spiel {product_id}"),
         source: SourceKind::Gog,
         package: Some(format!("{product_id}/{language}")),
         path: None,
         installed: None,
-        status: UpdateStatus::unknown("Direkt angefordert"),
+        status: UpdateStatus::unknown(Reason::RequestedDirectly),
     };
     download_command::download(&wiring::gog_fetcher(directory)?, &[&entry])
 }
@@ -73,11 +92,19 @@ fn request_login_code() -> anyhow::Result<Secret> {
         .arg(login_window::SUBCOMMAND)
         .stderr(Stdio::inherit())
         .output()
-        .context("Das Anmeldefenster ließ sich nicht öffnen")?;
+        .with_context(|| {
+            tr!(
+                "The sign-in window could not be opened",
+                "Das Anmeldefenster ließ sich nicht öffnen"
+            )
+        })?;
     let code = String::from_utf8(output.stdout)?;
     let code = code.trim();
     if !output.status.success() || code.is_empty() {
-        bail!("Die Anmeldung wurde abgebrochen");
+        bail!(tr!(
+            "The sign-in was cancelled",
+            "Die Anmeldung wurde abgebrochen"
+        ));
     }
     Ok(Secret::new(code))
 }

@@ -12,6 +12,7 @@ use yaumm_core::check::CheckEntry;
 use yaumm_core::download::Progress;
 use yaumm_core::fetch::FetchedFile;
 use yaumm_core::install::{Backup, LoggingRunner};
+use yaumm_core::tr;
 
 use super::model::{Event, Mode, Success};
 use crate::download_command::describe;
@@ -112,18 +113,27 @@ impl Background {
                 }
                 Task::Process(mode, entries) => self.process(mode, &entries),
                 Task::Restore(backup) => self.restore(&backup).map(|()| self.check()),
-                Task::GogLogin => {
-                    gog_commands::log_in().map(|()| self.notify("Bei GOG angemeldet"))
-                }
+                Task::GogLogin => gog_commands::log_in()
+                    .map(|()| self.notify(tr!("Signed in to GOG", "Bei GOG angemeldet"))),
                 Task::GogStatus => wiring::gog_session()
                     .and_then(|session| Ok(session.access_token()?))
-                    .map(|_| self.notify("Die Anmeldung bei GOG ist gültig")),
+                    .map(|_| {
+                        self.notify(tr!(
+                            "The GOG sign-in is valid",
+                            "Die Anmeldung bei GOG ist gültig"
+                        ))
+                    }),
                 Task::GogLogout => wiring::gog_session()
                     .and_then(|session| Ok(session.logout()?))
-                    .map(|()| self.notify("Die Anmeldung bei GOG wurde entfernt")),
+                    .map(|()| {
+                        self.notify(tr!(
+                            "The GOG sign-in was removed",
+                            "Die Anmeldung bei GOG wurde entfernt"
+                        ))
+                    }),
             };
             if let Err(error) = result {
-                self.notify(&format!("{error:#}"));
+                self.notify(format!("{error}"));
             }
             self.report_backups();
             self.reporter.send(Event::Idle);
@@ -138,15 +148,17 @@ impl Background {
                     .send(Event::Checked(environment.check(), tools));
                 self.environment = Some(environment);
             }
-            Err(error) => self.reporter.send(Event::CheckFailed(format!("{error:#}"))),
+            Err(error) => self.reporter.send(Event::CheckFailed(format!("{error}"))),
         }
     }
 
     fn process(&self, mode: Mode, entries: &[CheckEntry]) -> anyhow::Result<()> {
-        let environment = self
-            .environment
-            .as_ref()
-            .context("Es wurde noch nicht geprüft")?;
+        let environment = self.environment.as_ref().with_context(|| {
+            tr!(
+                "Nothing has been checked yet",
+                "Es wurde noch nicht geprüft"
+            )
+        })?;
         let reporter = self.reporter.clone();
         let runner = LoggingRunner::new(move |line| reporter.send(Event::Log(line)));
         let processor = Processor::new(
@@ -171,7 +183,7 @@ impl Background {
                     .install(entry, &mut observer)
                     .map(Success::Installed),
             };
-            let result = result.map_err(|error| format!("{error:#}"));
+            let result = result.map_err(|error| format!("{error}"));
             self.reporter.send(Event::Finished(entry.clone(), result));
         }
         Ok(())
@@ -180,7 +192,8 @@ impl Background {
     fn restore(&self, backup: &Backup) -> anyhow::Result<()> {
         wiring::app_replacer()?.restore(backup)?;
         let version = backup.version().unwrap_or("-");
-        self.notify(&format!(
+        self.notify(tr!(
+            "{} {version} is installed again",
             "{} {version} ist wieder installiert",
             backup.name()
         ));
@@ -193,8 +206,8 @@ impl Background {
         }
     }
 
-    fn notify(&self, text: &str) {
-        self.reporter.send(Event::Notice(text.to_owned()));
+    fn notify(&self, text: String) {
+        self.reporter.send(Event::Notice(text));
     }
 }
 
@@ -233,6 +246,6 @@ impl Observer for WindowObserver<'_> {
         self.background
             .answers
             .recv()
-            .context("Das Fenster wurde geschlossen")
+            .with_context(|| tr!("The window was closed", "Das Fenster wurde geschlossen"))
     }
 }

@@ -12,102 +12,104 @@ mod tools;
 mod wiring;
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
 use selection::Selection;
+use yaumm_core::{i18n, tr};
 
 #[derive(Parser)]
-#[command(name = "yaumm", version, about = "Hält Programme auf dem Mac aktuell")]
+#[command(name = "yaumm", version, about = tr!("Keeps the software on your Mac up to date", "Hält Programme auf dem Mac aktuell"))]
 struct Cli {
-    /// Ohne Befehl öffnet sich das Fenster
+    // Without a command the window opens.
     #[command(subcommand)]
     command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Zeigt, wofür es Updates gibt, ohne etwas zu verändern
+    #[command(about = tr!("Shows available updates without changing anything", "Zeigt, wofür es Updates gibt, ohne etwas zu verändern"))]
     Check {
-        /// Auch aktuelle Programme anzeigen
-        #[arg(long)]
+        #[arg(long, help = tr!("Also show software that is up to date", "Auch aktuelle Programme anzeigen"))]
         all: bool,
-        /// Vollständiges Ergebnis als JSON ausgeben
-        #[arg(long)]
+        #[arg(long, help = tr!("Print the complete result as JSON", "Vollständiges Ergebnis als JSON ausgeben"))]
         json: bool,
     },
-    /// Lädt Updates in den Download-Ordner und prüft sie, ohne zu installieren
+    #[command(about = tr!("Downloads and verifies updates without installing them", "Lädt Updates in den Download-Ordner und prüft sie, ohne zu installieren"))]
     Download {
-        /// Namen der Programme, z. B. VLC oder "java 21"
-        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        #[arg(required_unless_present = "all", conflicts_with = "all", help = tr!("Names of the software, e.g. VLC or \"java 21\"", "Namen der Programme, z. B. VLC oder \"java 21\""))]
         names: Vec<String>,
-        /// Alle verfügbaren Updates außer neuen Hauptversionen
-        #[arg(long)]
+        #[arg(long, help = tr!("All available updates except new major versions", "Alle verfügbaren Updates außer neuen Hauptversionen"))]
         all: bool,
-        /// Zusammen mit --all auch neue Hauptversionen laden
-        #[arg(long, requires = "all")]
+        #[arg(long, requires = "all", help = tr!("Together with --all also download new major versions", "Zusammen mit --all auch neue Hauptversionen laden"))]
         major: bool,
-        /// Einmalig ein anderer Zielordner
-        #[arg(long)]
+        #[arg(long, help = tr!("Another target folder, just this once", "Einmalig ein anderer Zielordner"))]
         directory: Option<PathBuf>,
     },
-    /// Lädt, prüft und installiert Updates nach deiner Bestätigung
+    #[command(about = tr!("Downloads, verifies and installs updates after you confirm", "Lädt, prüft und installiert Updates nach deiner Bestätigung"))]
     Install {
-        /// Namen oder Pfade der Programme
-        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        #[arg(required_unless_present = "all", conflicts_with = "all", help = tr!("Names or paths of the software", "Namen oder Pfade der Programme"))]
         names: Vec<String>,
-        /// Alle verfügbaren Updates außer neuen Hauptversionen
-        #[arg(long)]
+        #[arg(long, help = tr!("All available updates except new major versions", "Alle verfügbaren Updates außer neuen Hauptversionen"))]
         all: bool,
-        /// Zusammen mit --all auch neue Hauptversionen installieren
-        #[arg(long, requires = "all")]
+        #[arg(long, requires = "all", help = tr!("Together with --all also install new major versions", "Zusammen mit --all auch neue Hauptversionen installieren"))]
         major: bool,
-        /// Ohne Rückfrage installieren; laufende Programme werden übersprungen
-        #[arg(long)]
+        #[arg(long, help = tr!("Install without asking; running apps are skipped", "Ohne Rückfrage installieren; laufende Programme werden übersprungen"))]
         yes: bool,
     },
-    /// Zeigt die aufgehobenen alten Versionen
+    #[command(about = tr!("Lists the old versions that are kept", "Zeigt die aufgehobenen alten Versionen"))]
     Backups,
-    /// Holt die zuletzt ersetzte Version eines Programms zurück
+    #[command(about = tr!("Restores the version of an app that was replaced last", "Holt die zuletzt ersetzte Version eines Programms zurück"))]
     Restore {
         name: String,
-        /// Ohne Rückfrage zurückholen
-        #[arg(long)]
+        #[arg(long, help = tr!("Restore without asking", "Ohne Rückfrage zurückholen"))]
         yes: bool,
     },
-    /// Zeigt oder ändert den Download-Ordner
+    #[command(about = tr!("Shows or changes the download folder", "Zeigt oder ändert den Download-Ordner"))]
     Folder { directory: Option<PathBuf> },
-    /// GOG-Konto und Offline-Installer
-    #[command(subcommand)]
+    #[command(subcommand, about = tr!("GOG account and offline installers", "GOG-Konto und Offline-Installer"))]
     Gog(GogCommand),
-    /// Öffnet das Anmeldefenster und gibt den Login-Code aus (intern)
+    /// Opens the sign-in window and prints the login code (internal)
     #[command(name = login_window::SUBCOMMAND, hide = true)]
     GogLoginWindow,
 }
 
 #[derive(Subcommand)]
 enum GogCommand {
-    /// Meldet dich auf der Webseite von GOG an
+    #[command(about = tr!("Signs you in on GOG's web page", "Meldet dich auf der Webseite von GOG an"))]
     Login,
-    /// Prüft, ob die gespeicherte Anmeldung noch gilt
+    #[command(about = tr!("Checks whether the stored sign-in is still valid", "Prüft, ob die gespeicherte Anmeldung noch gilt"))]
     Status,
-    /// Entfernt die gespeicherte Anmeldung von diesem Mac
+    #[command(about = tr!("Removes the stored sign-in from this Mac", "Entfernt die gespeicherte Anmeldung von diesem Mac"))]
     Logout,
-    /// Zeigt die Mac-Installer eines Spiels
+    #[command(about = tr!("Lists the Mac installers of a game", "Zeigt die Mac-Installer eines Spiels"))]
     Installers { product_id: u64 },
-    /// Lädt den Mac-Installer eines Spiels
+    #[command(about = tr!("Downloads the Mac installer of a game", "Lädt den Mac-Installer eines Spiels"))]
     Download {
         product_id: u64,
-        /// Sprache des Installers
-        #[arg(long, default_value = "en")]
+        #[arg(long, default_value = "en", help = tr!("Language of the installer", "Sprache des Installers"))]
         language: String,
-        /// Einmalig ein anderer Zielordner
-        #[arg(long)]
+        #[arg(long, help = tr!("Another target folder, just this once", "Einmalig ein anderer Zielordner"))]
         directory: Option<PathBuf>,
     },
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> ExitCode {
+    // Broken settings must not keep the program from starting. Commands that
+    // need them report the error themselves.
+    let settings = wiring::settings().unwrap_or_default();
+    i18n::set_current(settings.language.unwrap_or_else(wiring::system_language));
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{}", tr!("Error: {error}", "Fehler: {error}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> anyhow::Result<()> {
     let Some(command) = Cli::parse().command else {
         return gui::run();
     };

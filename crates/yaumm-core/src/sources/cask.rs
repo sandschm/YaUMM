@@ -1,4 +1,4 @@
-//! Everything that is compared with the Homebrew cask catalogue.
+//! Everything that is compared with the Homebrew cask catalog.
 
 use std::collections::HashMap;
 use std::fs;
@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::catalog::{Cask, Catalog};
-use crate::check::{AppSource, CheckEntry, CheckError, PackageSource, SourceKind, UpdateStatus};
+use crate::check::{
+    AppSource, CheckEntry, CheckError, PackageSource, Reason, SourceKind, UpdateStatus,
+};
 use crate::inventory::InstalledApp;
 use crate::mapping::{Mapping, Rule};
 use crate::version::Version;
 
-/// Finds the catalogue entry of an app and compares versions with it.
+/// Finds the catalog entry of an app and compares versions with it.
 #[derive(Debug)]
 pub struct CaskResolver {
     catalog: Catalog,
@@ -38,7 +40,7 @@ impl CaskResolver {
         self.catalog.by_token(token)
     }
 
-    /// Compares `app` with its own catalogue entry.
+    /// Compares `app` with its own catalog entry.
     pub(super) fn status(&self, app: &InstalledApp) -> UpdateStatus {
         self.status_with(app, self.cask(app))
     }
@@ -47,17 +49,17 @@ impl CaskResolver {
         let default_rule = Rule::default();
         let rule = self.rule(app).unwrap_or(&default_rule);
         if let Some(reason) = &rule.incomparable {
-            return UpdateStatus::unknown(reason);
+            return UpdateStatus::unknown(reason.clone());
         }
         let Some(cask) = cask else {
-            return UpdateStatus::unknown("Nicht im Homebrew-Katalog");
+            return UpdateStatus::unknown(Reason::NotInCatalog);
         };
         if cask.disabled {
             return UpdateStatus::Discontinued;
         }
         let installed = app.display_version().and_then(Version::parse);
         let (Some(installed), Some(latest)) = (installed, Version::parse(&cask.version)) else {
-            return UpdateStatus::unknown("Version nicht vergleichbar");
+            return UpdateStatus::unknown(Reason::IncomparableVersion);
         };
         let installed = installed.without_leading(rule.skip_installed_components);
         let latest = match rule.compare_components {
@@ -69,7 +71,7 @@ impl CaskResolver {
     }
 }
 
-/// Apps that were installed by hand but are known to the catalogue.
+/// Apps that were installed by hand but are known to the catalog.
 #[derive(Debug)]
 pub struct CatalogSource(Arc<CaskResolver>);
 
@@ -232,7 +234,7 @@ impl CaskroomPackages {
 
     fn status(&self, installed: &InstalledCask) -> UpdateStatus {
         let Some(cask) = self.resolver.catalog.by_token(&installed.token) else {
-            return UpdateStatus::unknown("Nicht mehr im Homebrew-Katalog");
+            return UpdateStatus::unknown(Reason::RemovedFromCatalog);
         };
         if cask.disabled {
             return UpdateStatus::Discontinued;

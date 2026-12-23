@@ -5,6 +5,8 @@ use std::fmt;
 use security_framework::passwords;
 use thiserror::Error;
 
+use crate::tr;
+
 /// `errSecItemNotFound` from Apple's Security framework.
 const ITEM_NOT_FOUND: i32 = -25300;
 
@@ -31,9 +33,9 @@ impl fmt::Debug for Secret {
 
 #[derive(Debug, Error)]
 pub enum SecretError {
-    #[error("Zugriff auf den Schlüsselbund fehlgeschlagen: {0}")]
+    #[error("{}", tr!("Access to the keychain failed: {}", "Zugriff auf den Schlüsselbund fehlgeschlagen: {}", .0))]
     Keychain(#[from] security_framework::base::Error),
-    #[error("Der Eintrag im Schlüsselbund ist kein gültiger Text")]
+    #[error("{}", tr!("The keychain entry is not valid text", "Der Eintrag im Schlüsselbund ist kein gültiger Text"))]
     InvalidEncoding,
 }
 

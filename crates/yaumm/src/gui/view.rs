@@ -6,6 +6,9 @@ use eframe::egui::{
     Panel, ProgressBar, RichText, ScrollArea, TextEdit, TextWrapMode, Ui, vec2,
 };
 use yaumm_core::check::{CheckEntry, SourceKind, UpdateStatus};
+use yaumm_core::i18n::Language;
+use yaumm_core::settings::Theme;
+use yaumm_core::tr;
 
 use super::model::{
     Action, Activity, GROUPS, Item, ItemState, Mode, Model, Page, opens_other_program,
@@ -50,14 +53,14 @@ fn navigation(ui: &mut Ui, model: &mut Model) {
     ui.add_space(10.0);
     let updates = match model.outdated_count() {
         0 => "Updates".to_owned(),
-        count => format!("Updates ({count})"),
+        count => tr!("Updates ({count})", "Updates ({count})"),
     };
     for (page, title) in [
-        (Page::Updates, updates.as_str()),
-        (Page::Software, "Alle Programme"),
-        (Page::Backups, "Backups"),
-        (Page::Settings, "Einstellungen"),
-        (Page::Log, "Protokoll"),
+        (Page::Updates, updates),
+        (Page::Software, tr!("All software", "Alle Programme")),
+        (Page::Backups, "Backups".to_owned()),
+        (Page::Settings, tr!("Settings", "Einstellungen")),
+        (Page::Log, tr!("Log", "Protokoll")),
     ] {
         let is_current = model.page == page;
         let button = Button::selectable(is_current, title)
@@ -73,7 +76,7 @@ fn notice_bar(ui: &mut Ui, model: &mut Model, notice: &str) {
     Frame::group(ui.style()).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button("Schließen").clicked() {
+                if ui.button(tr!("Close", "Schließen")).clicked() {
                     model.notice = None;
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -96,19 +99,22 @@ fn title_row(ui: &mut Ui, title: &str, add_controls: impl FnOnce(&mut Ui)) {
 
 fn software(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
     let title = if model.page == Page::Updates {
-        "Updates"
+        "Updates".to_owned()
     } else {
-        "Alle Programme"
+        tr!("All software", "Alle Programme")
     };
-    title_row(ui, title, |ui| {
+    title_row(ui, &title, |ui| {
         if ui
-            .add_enabled(model.is_idle(), Button::new("Erneut prüfen"))
+            .add_enabled(
+                model.is_idle(),
+                Button::new(tr!("Check again", "Erneut prüfen")),
+            )
             .clicked()
         {
             actions.push(Action::Check);
         }
         let search = TextEdit::singleline(&mut model.search)
-            .hint_text("Suchen")
+            .hint_text(tr!("Search", "Suchen"))
             .desired_width(180.0);
         let search = ui.add(search);
         if std::mem::take(&mut model.wants_search_focus) {
@@ -118,7 +124,10 @@ fn software(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
     if model.activity == Activity::Checking {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Installierte Programme werden geprüft …");
+            ui.label(tr!(
+                "Checking installed software …",
+                "Installierte Programme werden geprüft …"
+            ));
         });
         ui.add_space(6.0);
     }
@@ -143,11 +152,20 @@ fn empty_state(ui: &mut Ui, model: &Model) {
     let text = if model.activity == Activity::Checking {
         return;
     } else if !model.search.trim().is_empty() {
-        "Kein Programm passt zur Suche."
+        tr!(
+            "No software matches the search.",
+            "Kein Programm passt zur Suche."
+        )
     } else if model.was_checked {
-        "Alles ist auf dem neuesten Stand."
+        tr!(
+            "Everything is up to date.",
+            "Alles ist auf dem neuesten Stand."
+        )
     } else {
-        "Es liegt noch kein Ergebnis vor."
+        tr!(
+            "There is no result yet.",
+            "Es liegt noch kein Ergebnis vor."
+        )
     };
     ui.add_space(60.0);
     ui.vertical_centered(|ui| ui.label(text));
@@ -175,14 +193,14 @@ fn group(
             };
             let selected = items.iter().filter(is_selected).count();
             if selected > 0 {
-                ui.label(RichText::new(format!("{selected} ausgewählt")).weak());
+                ui.label(RichText::new(tr!("{selected} selected", "{selected} ausgewählt")).weak());
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if model.page != Page::Updates {
                     return;
                 }
                 if opens_other_program(source) {
-                    let button = Button::new(format!("{} öffnen", group_title(source)));
+                    let button = Button::new(tr!("Open {}", "{} öffnen", group_title(source)));
                     let entry = items.iter().map(|index| &model.items[*index].entry);
                     let entry = entry.into_iter().next().cloned();
                     if ui.add_enabled(is_idle, button).clicked()
@@ -205,10 +223,10 @@ fn group(
 
 fn selection_buttons(ui: &mut Ui, model: &mut Model, source: SourceKind, items: &[usize]) {
     let title = group_title(source);
-    for (text, is_selected) in [("Keine", false), ("Alle", true)] {
-        let response = ui.add_enabled(model.is_idle(), Button::new(text).small());
+    for (text, is_selected) in [(tr!("None", "Keine"), false), (tr!("All", "Alle"), true)] {
+        let response = ui.add_enabled(model.is_idle(), Button::new(&text).small());
         response.widget_info(|| {
-            let label = format!("{title}: {text} auswählen");
+            let label = tr!("{title}: Select {text}", "{title}: {text} auswählen");
             egui::WidgetInfo::labeled(egui::Role::Button, true, label)
         });
         if response.clicked() {
@@ -223,7 +241,7 @@ fn selection_buttons(ui: &mut Ui, model: &mut Model, source: SourceKind, items: 
 fn group_title(source: SourceKind) -> String {
     match source {
         SourceKind::Catalog => "Apps".to_owned(),
-        SourceKind::HomebrewFormula => "Homebrew-Werkzeuge".to_owned(),
+        SourceKind::HomebrewFormula => tr!("Homebrew tools", "Homebrew-Werkzeuge"),
         other => other.to_string(),
     }
 }
@@ -282,22 +300,26 @@ fn state(ui: &mut Ui, item: &Item) {
     };
     match &item.state {
         ItemState::Waiting => {
-            ui.weak("Wartet");
+            ui.weak(tr!("Waiting", "Wartet"));
         }
         ItemState::Running(None) => {
             ui.spinner();
-            ui.label("Läuft …");
+            ui.label(tr!("In progress …", "Läuft …"));
         }
         ItemState::Running(Some(progress)) => match progress.total {
             // Loading is done; what follows has no measurable progress.
             Some(total) if progress.received >= total => {
                 ui.spinner();
-                ui.label("Wird geprüft und installiert …");
+                ui.label(tr!(
+                    "Verifying and installing …",
+                    "Wird geprüft und installiert …"
+                ));
             }
             Some(total) => {
                 #[expect(clippy::cast_precision_loss, reason = "only a rough display")]
                 let share = progress.received as f32 / total.max(1) as f32;
-                let text = format!(
+                let text = tr!(
+                    "{} of {} MB",
                     "{} von {} MB",
                     progress.received / MEBIBYTE,
                     total / MEBIBYTE
@@ -306,24 +328,35 @@ fn state(ui: &mut Ui, item: &Item) {
             }
             None => {
                 ui.spinner();
-                ui.label(format!("{} MB geladen", progress.received / MEBIBYTE));
+                ui.label(tr!(
+                    "{} MB loaded",
+                    "{} MB geladen",
+                    progress.received / MEBIBYTE
+                ));
             }
         },
         ItemState::Done(text) => coloured(ui, text, style::success(theme)),
         ItemState::Failed(text) => coloured(ui, text, style::error(theme)),
         ItemState::Untouched => match &item.entry.status {
             UpdateStatus::Outdated { major: true, .. } => {
-                coloured(ui, "Neue Hauptversion", style::warning(theme));
+                coloured(
+                    ui,
+                    &tr!("New major version", "Neue Hauptversion"),
+                    style::warning(theme),
+                );
             }
             UpdateStatus::Outdated { .. } => {}
             UpdateStatus::UpToDate => {
-                ui.weak("Aktuell");
+                ui.weak(tr!("Up to date", "Aktuell"));
             }
-            UpdateStatus::Discontinued => {
-                coloured(ui, "Wird nicht mehr angeboten", style::warning(theme))
-            }
+            UpdateStatus::Discontinued => coloured(
+                ui,
+                &tr!("No longer offered", "Wird nicht mehr angeboten"),
+                style::warning(theme),
+            ),
             UpdateStatus::Unknown { reason } => {
-                ui.weak(reason).on_hover_text(reason);
+                let reason = reason.to_string();
+                ui.weak(&reason).on_hover_text(&reason);
             }
         },
     }
@@ -342,28 +375,36 @@ fn action_bar(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
             return;
         }
         let count = model.selected().count();
-        ui.label(format!("Insgesamt {count} ausgewählt"));
-        let clear = Button::new("Auswahl aufheben").small();
+        ui.label(tr!(
+            "{count} selected in total",
+            "Insgesamt {count} ausgewählt"
+        ));
+        let clear = Button::new(tr!("Clear selection", "Auswahl aufheben")).small();
         if count > 0 && ui.add_enabled(model.is_idle(), clear).clicked() {
             model.clear_selection();
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let can_start = count > 0 && model.is_idle();
-            let install = Button::new(RichText::new("Installieren").color(Color32::WHITE))
-                .fill(style::accent(ui.theme()));
+            let install =
+                Button::new(RichText::new(tr!("Install", "Installieren")).color(Color32::WHITE))
+                    .fill(style::accent(ui.theme()));
             if ui.add_enabled(can_start, install).clicked() {
                 model.asks_for_installation = true;
             }
             if ui
-                .add_enabled(can_start, Button::new("Nur herunterladen"))
+                .add_enabled(
+                    can_start,
+                    Button::new(tr!("Download only", "Nur herunterladen")),
+                )
                 .clicked()
             {
                 let entries =
                     selected_entries(model, |source| source != SourceKind::HomebrewFormula);
                 if entries.is_empty() {
-                    model.notice = Some(
-                        "Homebrew-Werkzeuge lassen sich nicht in den Ordner laden.".to_owned(),
-                    );
+                    model.notice = Some(tr!(
+                        "Homebrew tools cannot be downloaded to the folder.",
+                        "Homebrew-Werkzeuge lassen sich nicht in den Ordner laden."
+                    ));
                 } else {
                     actions.push(Action::Process(Mode::Download, entries));
                 }
@@ -382,14 +423,20 @@ fn working_bar(
 ) {
     ui.spinner();
     if total == 0 {
-        ui.label("Bitte warten …");
+        ui.label(tr!("Please wait …", "Bitte warten …"));
         return;
     }
-    ui.label(format!("{done} von {total} erledigt"));
+    ui.label(tr!("{done} of {total} done", "{done} von {total} erledigt"));
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         if is_stopping {
-            ui.label("Hält nach dem laufenden Update an");
-        } else if ui.button("Nach diesem Update anhalten").clicked() {
+            ui.label(tr!(
+                "Stops after the current update",
+                "Hält nach dem laufenden Update an"
+            ));
+        } else if ui
+            .button(tr!("Stop after this update", "Nach diesem Update anhalten"))
+            .clicked()
+        {
             actions.push(Action::Stop);
         }
     });
@@ -411,19 +458,33 @@ fn selected_entries(model: &Model, accepts: impl Fn(SourceKind) -> bool) -> Vec<
 
 fn backups(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
     title_row(ui, "Backups", |ui| {
-        if ui.button("Im Finder zeigen").clicked() {
+        if ui
+            .button(tr!("Show in Finder", "Im Finder zeigen"))
+            .clicked()
+        {
             actions.push(Action::ShowInFinder(model.backup_folder.clone()));
         }
     });
-    let mut hint = "Ersetzte Apps bleiben hier, bis du sie selbst löschst.".to_owned();
+    let mut hint = tr!(
+        "Replaced apps stay here until you delete them yourself.",
+        "Ersetzte Apps bleiben hier, bis du sie selbst löschst."
+    );
     if let Some(tools) = model.tools.names() {
-        hint += &format!(" Für Updates über {tools} gibt es hier keine Backups.");
+        hint += &tr!(
+            " Updates through {tools} have no backups here.",
+            " Für Updates über {tools} gibt es hier keine Backups."
+        );
     }
     ui.label(hint);
     ui.add_space(8.0);
     if model.backups.is_empty() {
         ui.add_space(40.0);
-        ui.vertical_centered(|ui| ui.label("Es sind keine alten Versionen aufgehoben."));
+        ui.vertical_centered(|ui| {
+            ui.label(tr!(
+                "No old versions are kept.",
+                "Es sind keine alten Versionen aufgehoben."
+            ))
+        });
         return;
     }
     let is_idle = model.is_idle();
@@ -439,7 +500,7 @@ fn backups(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
                     ui.label(backup.version().unwrap_or("–"));
                 });
                 if ui
-                    .add_enabled(is_idle, Button::new("Zurückholen"))
+                    .add_enabled(is_idle, Button::new(tr!("Restore", "Zurückholen")))
                     .clicked()
                 {
                     model.asks_for_restore = Some(backup);
@@ -450,18 +511,45 @@ fn backups(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
 }
 
 fn settings(ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
-    title_row(ui, "Einstellungen", |_| {});
-    ui.label(RichText::new("Ordner für Downloads").strong());
+    title_row(ui, &tr!("Settings", "Einstellungen"), |_| {});
+    ui.label(RichText::new(tr!("Folder for downloads", "Ordner für Downloads")).strong());
     ui.label(model.download_folder.display().to_string());
     ui.horizontal(|ui| {
         if ui
-            .add_enabled(model.is_idle(), Button::new("Ändern …"))
+            .add_enabled(model.is_idle(), Button::new(tr!("Change …", "Ändern …")))
             .clicked()
         {
             actions.push(Action::ChooseFolder);
         }
-        if ui.button("Im Finder zeigen").clicked() {
+        if ui
+            .button(tr!("Show in Finder", "Im Finder zeigen"))
+            .clicked()
+        {
             actions.push(Action::ShowInFinder(model.download_folder.clone()));
+        }
+    });
+    ui.add_space(20.0);
+    ui.label(RichText::new(tr!("Language", "Sprache")).strong());
+    ui.horizontal(|ui| {
+        let system = tr!("System ({})", "System ({})", model.system_language.name());
+        let languages = Language::ALL.map(|language| (language.name().to_owned(), Some(language)));
+        for (title, language) in std::iter::once((system, None)).chain(languages) {
+            if choice(ui, model.settings.language == language, title) {
+                actions.push(Action::SetLanguage(language));
+            }
+        }
+    });
+    ui.add_space(20.0);
+    ui.label(RichText::new(tr!("Appearance", "Erscheinungsbild")).strong());
+    ui.horizontal(|ui| {
+        for (title, theme) in [
+            (tr!("System", "System"), Theme::System),
+            (tr!("Light", "Hell"), Theme::Light),
+            (tr!("Dark", "Dunkel"), Theme::Dark),
+        ] {
+            if choice(ui, model.settings.theme == theme, title) {
+                actions.push(Action::SetTheme(theme));
+            }
         }
     });
     if model.has_gog_games() {
@@ -469,18 +557,26 @@ fn settings(ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
     }
 }
 
+/// One of several options. Returns whether it was newly chosen.
+fn choice(ui: &mut Ui, is_current: bool, title: String) -> bool {
+    ui.radio(is_current, title).clicked() && !is_current
+}
+
 fn gog_account(ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
     ui.add_space(20.0);
-    ui.label(RichText::new("GOG-Konto").strong());
-    ui.label(
-        "Nur zum Herunterladen von Spielen nötig. Du meldest dich auf der Webseite von GOG an. \
-         YaUMM speichert nur ein Token im Schlüsselbund, dein Passwort sieht es nicht.",
-    );
+    ui.label(RichText::new(tr!("GOG account", "GOG-Konto")).strong());
+    ui.label(tr!(
+        "Only needed to download games. You sign in on GOG's own web page. YaUMM \
+         only stores a token in the keychain and never sees your password.",
+        "Nur zum Herunterladen von Spielen nötig. Du meldest dich auf der Webseite \
+         von GOG an. YaUMM speichert nur ein Token im Schlüsselbund, dein Passwort \
+         sieht es nicht."
+    ));
     ui.horizontal(|ui| {
         for (title, action) in [
-            ("Anmelden …", Action::GogLogin),
-            ("Anmeldung prüfen", Action::GogStatus),
-            ("Abmelden", Action::GogLogout),
+            (tr!("Sign in …", "Anmelden …"), Action::GogLogin),
+            (tr!("Check sign-in", "Anmeldung prüfen"), Action::GogStatus),
+            (tr!("Sign out", "Abmelden"), Action::GogLogout),
         ] {
             if ui
                 .add_enabled(model.is_idle(), Button::new(title))
@@ -493,16 +589,19 @@ fn gog_account(ui: &mut Ui, model: &Model, actions: &mut Vec<Action>) {
 }
 
 fn log(ui: &mut Ui, model: &Model) {
-    title_row(ui, "Protokoll", |ui| {
+    title_row(ui, &tr!("Log", "Protokoll"), |ui| {
         if ui
-            .add_enabled(!model.log.is_empty(), Button::new("Kopieren"))
+            .add_enabled(!model.log.is_empty(), Button::new(tr!("Copy", "Kopieren")))
             .clicked()
         {
             ui.copy_text(model.log.join("\n"));
         }
     });
     if model.log.is_empty() {
-        ui.label("Hier erscheint, was YaUMM bei Updates macht.");
+        ui.label(tr!(
+            "This is where YaUMM reports what it does during updates.",
+            "Hier erscheint, was YaUMM bei Updates macht."
+        ));
         return;
     }
     let height = ui.text_style_height(&egui::TextStyle::Monospace);
@@ -518,10 +617,20 @@ fn log(ui: &mut Ui, model: &Model) {
 
 fn dialogs(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
     if let Some(app) = model.quit_question.clone() {
-        let title = format!("{app} läuft gerade");
-        let text = "Zum Aktualisieren muss die App beendet werden. Ungesicherte Dokumente \
-                    kannst du dabei wie gewohnt sichern.";
-        match dialog(ui, &title, text, "Beenden", "Überspringen") {
+        let title = tr!("{app} is running", "{app} läuft gerade");
+        let text = tr!(
+            "The app has to quit before it can be updated. You can save open documents \
+             as usual.",
+            "Zum Aktualisieren muss die App beendet werden. Ungesicherte Dokumente \
+             kannst du dabei wie gewohnt sichern."
+        );
+        match dialog(
+            ui,
+            &title,
+            &text,
+            &tr!("Quit", "Beenden"),
+            &tr!("Skip", "Überspringen"),
+        ) {
             Some(answer) => actions.push(Action::AnswerQuit(answer)),
             None => return,
         }
@@ -529,22 +638,37 @@ fn dialogs(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
     if model.asks_for_installation {
         let entries = selected_entries(model, |_| true);
         let major = model.selected().filter(|item| item.is_major()).count();
-        let mut text = "Apps werden durch die geprüfte neue Version ersetzt, die alte bleibt \
-                        als Backup. Für manche öffnet sich der Installer von macOS."
-            .to_owned();
+        let mut text = tr!(
+            "Apps are replaced by the verified new version, the old one is kept as a \
+             backup. For some the macOS installer opens.",
+            "Apps werden durch die geprüfte neue Version ersetzt, die alte bleibt als \
+             Backup. Für manche öffnet sich der Installer von macOS."
+        );
         if let Some(tools) = model.tools.names() {
-            text += &format!(" Updates über {tools} haben kein Backup.");
+            text += &tr!(
+                " Updates through {tools} have no backup.",
+                " Updates über {tools} haben kein Backup."
+            );
         }
         if major > 0 {
-            text += &format!(
-                "\n\nDarunter sind neue Hauptversionen ({major}). Sie können eine neue Lizenz kosten."
+            text += &tr!(
+                "\n\nThis includes new major versions ({major}). They may require a new \
+                 license.",
+                "\n\nDarunter sind neue Hauptversionen ({major}). Sie können eine neue \
+                 Lizenz kosten."
             );
         }
         let title = match entries.len() {
-            1 => format!("{} aktualisieren?", entries[0].name),
-            count => format!("{count} Updates installieren?"),
+            1 => tr!("Update {}?", "{} aktualisieren?", entries[0].name),
+            count => tr!("Install {count} updates?", "{count} Updates installieren?"),
         };
-        match dialog(ui, &title, &text, "Jetzt installieren", "Abbrechen") {
+        match dialog(
+            ui,
+            &title,
+            &text,
+            &tr!("Install now", "Jetzt installieren"),
+            &tr!("Cancel", "Abbrechen"),
+        ) {
             Some(true) => {
                 model.asks_for_installation = false;
                 actions.push(Action::Process(Mode::Install, entries));
@@ -555,10 +679,24 @@ fn dialogs(ui: &mut Ui, model: &mut Model, actions: &mut Vec<Action>) {
     }
     if let Some(backup) = model.asks_for_restore.clone() {
         let version = backup.version().unwrap_or("–");
-        let title = format!("{} {version} zurückholen?", backup.name());
-        let text = "Die jetzige Version wird dabei selbst zum Backup. Hat die neuere Version \
-                    deine Daten schon umgestellt, kann die alte sie vielleicht nicht mehr lesen.";
-        match dialog(ui, &title, text, "Zurückholen", "Abbrechen") {
+        let title = tr!(
+            "Restore {} {version}?",
+            "{} {version} zurückholen?",
+            backup.name()
+        );
+        let text = tr!(
+            "The current version becomes a backup itself. If the newer version has \
+             already converted your data, the old one may no longer be able to read it.",
+            "Die jetzige Version wird dabei selbst zum Backup. Hat die neuere Version \
+             deine Daten schon umgestellt, kann die alte sie vielleicht nicht mehr lesen."
+        );
+        match dialog(
+            ui,
+            &title,
+            &text,
+            &tr!("Restore", "Zurückholen"),
+            &tr!("Cancel", "Abbrechen"),
+        ) {
             Some(true) => {
                 model.asks_for_restore = None;
                 actions.push(Action::Restore(backup));

@@ -4,7 +4,10 @@ use std::path::PathBuf;
 
 use yaumm_core::check::{CheckEntry, Report, SourceKind, UpdateStatus};
 use yaumm_core::download::Progress;
+use yaumm_core::i18n::Language;
 use yaumm_core::install::{Backup, InstallOutcome};
+use yaumm_core::settings::{Settings, Theme};
+use yaumm_core::tr;
 
 use crate::tools::Tools;
 
@@ -49,6 +52,9 @@ pub enum Action {
     AnswerQuit(bool),
     Restore(Backup),
     ChooseFolder,
+    /// `None` follows the system.
+    SetLanguage(Option<Language>),
+    SetTheme(Theme),
     ShowInFinder(PathBuf),
     GogLogin,
     GogStatus,
@@ -149,6 +155,8 @@ pub struct Model {
     pub backups: Vec<Backup>,
     pub backup_folder: PathBuf,
     pub download_folder: PathBuf,
+    pub settings: Settings,
+    pub system_language: Language,
     pub log: Vec<String>,
     pub notice: Option<String>,
     /// The app that has to quit before the work can go on.
@@ -227,15 +235,22 @@ impl Model {
             Event::Checked(report, tools) => {
                 self.tools = tools;
                 for warning in &report.warnings {
-                    self.add_log(format!("Warnung: {warning}"));
+                    self.add_log(tr!("Warning: {warning}", "Warnung: {warning}"));
                 }
-                self.notice = (!report.warnings.is_empty())
-                    .then(|| "Nicht alle Quellen waren erreichbar, siehe Protokoll".to_owned());
+                self.notice = (!report.warnings.is_empty()).then(|| {
+                    tr!(
+                        "Not all sources were reachable, see the log",
+                        "Nicht alle Quellen waren erreichbar, siehe Protokoll"
+                    )
+                });
                 self.items = report.entries.into_iter().map(Item::new).collect();
                 self.was_checked = true;
             }
             Event::CheckFailed(error) => {
-                self.add_log(format!("Prüfung fehlgeschlagen: {error}"));
+                self.add_log(tr!(
+                    "Check failed: {error}",
+                    "Prüfung fehlgeschlagen: {error}"
+                ));
                 self.notice = Some(error);
             }
             Event::Started(entry) => {
@@ -310,10 +325,10 @@ impl Model {
 
 fn describe(success: &Success) -> String {
     match success {
-        Success::Downloaded => "Geladen und geprüft".to_owned(),
-        Success::Installed(InstallOutcome::Installed { .. }) => "Installiert".to_owned(),
+        Success::Downloaded => tr!("Downloaded and verified", "Geladen und geprüft"),
+        Success::Installed(InstallOutcome::Installed { .. }) => tr!("Installed", "Installiert"),
         Success::Installed(InstallOutcome::InstalledWithProblem { hint }) => {
-            format!("Installiert. {hint}")
+            tr!("Installed. {hint}", "Installiert. {hint}")
         }
         Success::Installed(InstallOutcome::HandedOver { hint }) => hint.clone(),
     }
@@ -321,6 +336,8 @@ fn describe(success: &Success) -> String {
 
 #[cfg(test)]
 pub mod tests {
+    use yaumm_core::check::Reason;
+
     use super::*;
 
     pub fn entry(name: &str, source: SourceKind, status: UpdateStatus) -> CheckEntry {
@@ -359,7 +376,7 @@ pub mod tests {
                     entry(
                         "eM Client",
                         SourceKind::None,
-                        UpdateStatus::unknown("Keine Update-Quelle bekannt"),
+                        UpdateStatus::unknown(Reason::NoSource),
                     ),
                 ],
                 warnings: Vec::new(),

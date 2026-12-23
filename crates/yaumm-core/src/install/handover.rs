@@ -5,6 +5,7 @@ use std::process::Command;
 use super::{InstallError, InstallOutcome, Installer, ProgramRunner};
 use crate::check::CheckEntry;
 use crate::fetch::FetchedFile;
+use crate::tr;
 
 const UPDATES_PAGE: &str = "macappstore://showUpdatesPage";
 const TOOLBOX: &str = "com.jetbrains.toolbox";
@@ -30,7 +31,10 @@ impl Installer for AppStoreHandover {
     fn install(&self, _: &CheckEntry, _: &[FetchedFile]) -> Result<InstallOutcome, InstallError> {
         self.0.run(open().arg(UPDATES_PAGE))?;
         Ok(InstallOutcome::HandedOver {
-            hint: "Bitte im App Store aktualisieren".to_owned(),
+            hint: tr!(
+                "Please update in the App Store",
+                "Bitte im App Store aktualisieren"
+            ),
         })
     }
 }
@@ -52,7 +56,10 @@ impl Installer for ToolboxHandover {
     fn install(&self, _: &CheckEntry, _: &[FetchedFile]) -> Result<InstallOutcome, InstallError> {
         self.0.run(open().args(["-b", TOOLBOX]))?;
         Ok(InstallOutcome::HandedOver {
-            hint: "Bitte in JetBrains Toolbox aktualisieren".to_owned(),
+            hint: tr!(
+                "Please update in JetBrains Toolbox",
+                "Bitte in JetBrains Toolbox aktualisieren"
+            ),
         })
     }
 }

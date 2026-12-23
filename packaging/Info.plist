@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>de</string>
+	<string>en</string>
 	<key>CFBundleExecutable</key>
 	<string>yaumm</string>
 	<key>CFBundleIconFile</key>
@@ -27,7 +27,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>YaUMM beendet Apps nach deiner Zustimmung, bevor es sie aktualisiert.</string>
+	<string>YaUMM quits apps with your consent before it updates them.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>

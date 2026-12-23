@@ -5,11 +5,23 @@ use std::sync::Arc;
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Stroke,
-    TextStyle, Theme, vec2,
+    SystemTheme, TextStyle, Theme, ThemePreference, ViewportCommand, vec2,
 };
+use yaumm_core::settings;
 
 const SYSTEM_FONT: &str = "/System/Library/Fonts/SFNS.ttf";
 const SYSTEM_FONT_NAME: &str = "system";
+
+/// Applies to the window as well as to its title bar.
+pub fn set_theme(context: &egui::Context, theme: settings::Theme) {
+    let (theme, title_bar) = match theme {
+        settings::Theme::System => (ThemePreference::System, SystemTheme::SystemDefault),
+        settings::Theme::Light => (ThemePreference::Light, SystemTheme::Light),
+        settings::Theme::Dark => (ThemePreference::Dark, SystemTheme::Dark),
+    };
+    context.set_theme(theme);
+    context.send_viewport_cmd(ViewportCommand::SetTheme(title_bar));
+}
 
 pub fn apply(context: &egui::Context) {
     // Without the system font the built-in one is used.

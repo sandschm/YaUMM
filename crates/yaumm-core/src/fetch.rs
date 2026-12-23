@@ -14,9 +14,10 @@ use crate::download::{ByteSource, DownloadError, DownloadRequest, Downloader, Pr
 use crate::gog::GogError;
 use crate::http::HttpError;
 use crate::signature::{SignatureError, SignatureVerdict, SignatureVerifier};
+use crate::tr;
 
 /// Files that must not be installed end up here.
-const REJECTED_FOLDER: &str = "abgelehnt";
+const REJECTED_FOLDER: &str = "rejected";
 
 #[derive(Debug, Error)]
 pub enum FetchError {
@@ -30,7 +31,7 @@ pub enum FetchError {
     Download(#[from] DownloadError),
     #[error(transparent)]
     Signature(#[from] SignatureError),
-    #[error("Dateizugriff fehlgeschlagen: {0}")]
+    #[error("{}", tr!("File access failed: {}", "Dateizugriff fehlgeschlagen: {}", .0))]
     Io(#[from] io::Error),
 }
 
@@ -103,7 +104,8 @@ impl<S: ByteSource, V: SignatureVerifier> UpdateFetcher<S, V> {
         on_progress: &mut dyn FnMut(Progress),
     ) -> Result<Vec<FetchedFile>, FetchError> {
         let locator = self.locators.get(&entry.source).ok_or_else(|| {
-            FetchError::NotAvailable(format!(
+            FetchError::NotAvailable(tr!(
+                "{}: downloading to the folder is not possible",
                 "{}: ein Download in den Ordner ist nicht möglich",
                 entry.source
             ))
@@ -158,7 +160,10 @@ fn mark_as_downloaded(file: &Path) -> io::Result<()> {
     if status.success() {
         Ok(())
     } else {
-        Err(io::Error::other("Quarantäne-Merkmal nicht setzbar"))
+        Err(io::Error::other(tr!(
+            "Quarantine mark could not be set",
+            "Quarantäne-Merkmal nicht setzbar"
+        )))
     }
 }
 
@@ -239,7 +244,7 @@ mod tests {
             },
         );
         assert_eq!(file.trust(), Trust::Rejected);
-        assert_eq!(file.path, folder.path().join("abgelehnt/Demo-1.zip"));
+        assert_eq!(file.path, folder.path().join("rejected/Demo-1.zip"));
         assert!(!folder.path().join("apps/Demo-1.zip").exists());
     }
 

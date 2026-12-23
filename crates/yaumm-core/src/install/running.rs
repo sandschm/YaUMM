@@ -6,6 +6,8 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::tr;
+
 const QUIT_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL_INTERVAL: Duration = Duration::from_millis(300);
 
@@ -23,7 +25,10 @@ impl RunningApps for SystemRunningApps {
     fn is_running(&self, app: &Path) -> io::Result<bool> {
         let output = Command::new("/bin/ps").args(["-axo", "comm="]).output()?;
         if !output.status.success() {
-            return Err(io::Error::other("Laufende Programme nicht ermittelbar"));
+            return Err(io::Error::other(tr!(
+                "Running apps could not be determined",
+                "Laufende Programme nicht ermittelbar"
+            )));
         }
         Ok(contains_app(&String::from_utf8_lossy(&output.stdout), app))
     }

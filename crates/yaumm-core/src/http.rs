@@ -7,11 +7,13 @@ use reqwest::header::LOCATION;
 use reqwest::redirect::Policy;
 use thiserror::Error;
 
+use crate::tr;
+
 const TIMEOUT: Duration = Duration::from_secs(30);
 const USER_AGENT: &str = concat!("yaumm/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Error)]
-#[error("Abfrage fehlgeschlagen: {0}")]
+#[error("{}", tr!("Request failed: {}", "Abfrage fehlgeschlagen: {}", .0))]
 pub struct HttpError(#[from] reqwest::Error);
 
 pub trait TextFetcher: Send + Sync {

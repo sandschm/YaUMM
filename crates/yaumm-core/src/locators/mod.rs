@@ -10,9 +10,14 @@ pub use sdkman::SdkmanLocator;
 
 use crate::check::CheckEntry;
 use crate::fetch::FetchError;
+use crate::tr;
 
 fn package(entry: &CheckEntry) -> Result<&str, FetchError> {
     entry.package.as_deref().ok_or_else(|| {
-        FetchError::NotAvailable(format!("Für {} ist kein Download bekannt", entry.name))
+        FetchError::NotAvailable(tr!(
+            "No download is known for {}",
+            "Für {} ist kein Download bekannt",
+            entry.name
+        ))
     })
 }

@@ -11,10 +11,10 @@ use winit::window::{Window, WindowId};
 use wry::{Rect, WebView, WebViewBuilder};
 use yaumm_core::gog;
 use yaumm_core::secrets::Secret;
+use yaumm_core::tr;
 
 pub const SUBCOMMAND: &str = "gog-login-window";
 
-const TITLE: &str = "Bei GOG anmelden";
 const SIZE: LogicalSize<f64> = LogicalSize::new(480.0, 720.0);
 
 /// Shows the login page and prints the login code to standard output.
@@ -31,9 +31,12 @@ pub fn run() -> anyhow::Result<()> {
         outcome: None,
     };
     event_loop.run_app(&mut window)?;
-    let code = window
-        .outcome
-        .context("Das Fenster wurde ohne Anmeldung geschlossen")??;
+    let code = window.outcome.with_context(|| {
+        tr!(
+            "The window was closed without signing in",
+            "Das Fenster wurde ohne Anmeldung geschlossen"
+        )
+    })??;
     println!("{}", code.expose());
     Ok(())
 }
@@ -42,7 +45,7 @@ pub fn run() -> anyhow::Result<()> {
 fn edit_menu() -> anyhow::Result<Menu> {
     let application = Submenu::with_items("YaUMM", true, &[&PredefinedMenuItem::quit(None)])?;
     let edit = Submenu::with_items(
-        "Bearbeiten",
+        tr!("Edit", "Bearbeiten"),
         true,
         &[
             &PredefinedMenuItem::cut(None),
@@ -74,7 +77,7 @@ struct LoginWindow {
 impl LoginWindow {
     fn open(&self, event_loop: &ActiveEventLoop) -> anyhow::Result<(WebView, Window)> {
         let attributes = Window::default_attributes()
-            .with_title(TITLE)
+            .with_title(tr!("Sign in to GOG", "Bei GOG anmelden"))
             .with_inner_size(SIZE);
         let window = event_loop.create_window(attributes)?;
         let proxy = self.proxy.clone();

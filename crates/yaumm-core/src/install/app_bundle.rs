@@ -12,8 +12,7 @@ use crate::fetch::{FetchedFile, Trust};
 use crate::inventory;
 use crate::package::{OpenedPackage, PackageFormat};
 use crate::signature::SignatureVerdict;
-
-const INSTALLER_HINT: &str = "Bitte im geöffneten Fenster von macOS abschließen";
+use crate::tr;
 
 /// Replaces apps of the user directly. Everything that needs more rights is
 /// opened, so that macOS itself asks for permission.
@@ -33,7 +32,10 @@ impl AppBundleInstaller {
     fn hand_over(&self, file: &Path) -> Result<InstallOutcome, InstallError> {
         self.runner.run(open().arg(file))?;
         Ok(InstallOutcome::HandedOver {
-            hint: INSTALLER_HINT.to_owned(),
+            hint: tr!(
+                "Please finish in the window that macOS opened",
+                "Bitte im geöffneten Fenster von macOS abschließen"
+            ),
         })
     }
 
@@ -43,13 +45,15 @@ impl AppBundleInstaller {
         target: Option<&Path>,
     ) -> Result<InstallOutcome, InstallError> {
         if file.trust() != Trust::Verified {
-            return Err(InstallError::NotPossible(format!(
+            return Err(InstallError::NotPossible(tr!(
+                "Not verified beyond doubt, so it can only be installed by hand: {}",
                 "Nicht zweifelsfrei geprüft, deshalb nur von Hand installierbar: {}",
                 file.path.display()
             )));
         }
-        let format = PackageFormat::detect(&file.path)?
-            .ok_or_else(|| InstallError::NotPossible("Unbekanntes Paketformat".to_owned()))?;
+        let format = PackageFormat::detect(&file.path)?.ok_or_else(|| {
+            InstallError::NotPossible(tr!("Unknown package format", "Unbekanntes Paketformat"))
+        })?;
         let target = match target {
             Some(target) if format != PackageFormat::Installer && is_own(target)? => target,
             _ => return self.hand_over(&file.path),
@@ -89,13 +93,14 @@ impl Installer for AppBundleInstaller {
         files: &[FetchedFile],
     ) -> Result<InstallOutcome, InstallError> {
         // Installers in several parts are started through their first file.
-        let file = files
-            .first()
-            .ok_or_else(|| InstallError::NotPossible("Keine Datei vorhanden".to_owned()))?;
+        let file = files.first().ok_or_else(|| {
+            InstallError::NotPossible(tr!("No file available", "Keine Datei vorhanden"))
+        })?;
         if files.iter().any(|file| file.trust() == Trust::Rejected) {
-            return Err(InstallError::NotPossible(
-                "Die Datei wurde abgelehnt".to_owned(),
-            ));
+            return Err(InstallError::NotPossible(tr!(
+                "The file was rejected",
+                "Die Datei wurde abgelehnt"
+            )));
         }
         self.install_file(file, entry.path.as_deref())
     }

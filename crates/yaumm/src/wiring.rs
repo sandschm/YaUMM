@@ -13,6 +13,7 @@ use yaumm_core::download::{Downloader, HttpSource};
 use yaumm_core::fetch::UpdateFetcher;
 use yaumm_core::gog::{GogClient, GogSession};
 use yaumm_core::http::{HttpFetcher, HttpRedirectResolver, TextFetcher};
+use yaumm_core::i18n::Language;
 use yaumm_core::install::{
     AppBundleInstaller, AppReplacer, AppStoreHandover, AppleInspector, BackupStore,
     HomebrewInstaller, ProgramRunner, SdkmanInstaller, SystemRunningApps, ToolboxHandover,
@@ -28,9 +29,11 @@ use yaumm_core::sources::{
     AppStoreSource, CaskResolver, CaskroomApps, CaskroomPackages, CatalogSource, FormulaSource,
     GogSource, MicrosoftSource, SdkmanSource, SystemSource, ToolboxSource,
 };
+use yaumm_core::tr;
 
 use crate::tools::Tools;
 
+const GLOBAL_PREFERENCES: &str = "Library/Preferences/.GlobalPreferences.plist";
 const DEFAULT_COUNTRY: &str = "us";
 const KEYCHAIN_SERVICE: &str = "YaUMM";
 const KEYCHAIN_ACCOUNT: &str = "gog-refresh-token";
@@ -171,7 +174,7 @@ pub fn backup_store() -> anyhow::Result<BackupStore> {
     Ok(BackupStore::new(folder))
 }
 
-/// A fetcher that only knows GOG and therefore needs no catalogue.
+/// A fetcher that only knows GOG and therefore needs no catalog.
 pub fn gog_fetcher(directory: PathBuf) -> anyhow::Result<Fetcher> {
     let downloader = Downloader::new(HttpSource::new()?, directory);
     let locator = GogLocator::new(GogClient::new()?, gog_session()?);
@@ -183,24 +186,58 @@ pub fn gog_session() -> anyhow::Result<GogSession<GogClient, KeychainStore>> {
     Ok(GogSession::new(GogClient::new()?, store))
 }
 
-pub fn settings_file() -> anyhow::Result<PathBuf> {
+pub fn settings() -> anyhow::Result<Settings> {
+    Ok(Settings::load(&settings_file()?)?)
+}
+
+/// Keeps all other settings, which may have been changed elsewhere.
+pub fn change_settings(change: impl FnOnce(&mut Settings)) -> anyhow::Result<Settings> {
+    let mut settings = settings()?;
+    change(&mut settings);
+    settings.save(&settings_file()?)?;
+    Ok(settings)
+}
+
+/// The first language in the list of the system settings.
+pub fn system_language() -> Language {
+    let languages = base_directories().ok().and_then(|directories| {
+        plist::Value::from_file(directories.home_dir().join(GLOBAL_PREFERENCES)).ok()
+    });
+    languages
+        .as_ref()
+        .and_then(|value| {
+            value
+                .as_dictionary()?
+                .get("AppleLanguages")?
+                .as_array()?
+                .first()
+        })
+        .and_then(plist::Value::as_string)
+        .map_or_else(Language::default, Language::from_tag)
+}
+
+fn settings_file() -> anyhow::Result<PathBuf> {
     Ok(base_directories()?.config_dir().join("YaUMM/settings.toml"))
 }
 
 /// The folder from the settings, or `~/Downloads/YaUMM`.
 pub fn download_directory() -> anyhow::Result<PathBuf> {
-    if let Some(directory) = Settings::load(&settings_file()?)?.download_directory {
+    if let Some(directory) = settings()?.download_directory {
         return Ok(directory);
     }
-    let directories = UserDirs::new().context("Benutzerordner nicht gefunden")?;
-    let downloads = directories
-        .download_dir()
-        .context("Download-Ordner nicht gefunden")?;
+    let directories = UserDirs::new()
+        .with_context(|| tr!("Home folder not found", "Benutzerordner nicht gefunden"))?;
+    let downloads = directories.download_dir().with_context(|| {
+        tr!(
+            "Downloads folder not found",
+            "Download-Ordner nicht gefunden"
+        )
+    })?;
     Ok(downloads.join("YaUMM"))
 }
 
 fn base_directories() -> anyhow::Result<BaseDirs> {
-    BaseDirs::new().context("Benutzerordner nicht gefunden")
+    BaseDirs::new().with_context(|| tr!("Home folder not found", "Benutzerordner nicht gefunden"))
 }
 
 fn macos_version() -> String {
@@ -213,7 +250,7 @@ fn macos_version() -> String {
 
 /// Derives the store country from the region of the user, e.g. `de_DE`.
 fn store_country(home: &Path) -> String {
-    let preferences = home.join("Library/Preferences/.GlobalPreferences.plist");
+    let preferences = home.join(GLOBAL_PREFERENCES);
     preference(&preferences, "AppleLocale")
         .and_then(|locale| country_of(&locale))
         .unwrap_or_else(|| DEFAULT_COUNTRY.to_owned())
