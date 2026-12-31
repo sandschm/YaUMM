@@ -1,14 +1,16 @@
 //! Connects the parts of the core library for this Mac.
 
+use std::collections::HashMap;
 use std::env::consts::ARCH;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use directories::{BaseDirs, UserDirs};
 use yaumm_core::catalog::{self, CatalogLoader};
-use yaumm_core::check::{Report, SourceKind, UpdateChecker};
+use yaumm_core::check::{CheckEntry, Report, SourceKind, UpdateChecker};
+use yaumm_core::custom::{CustomSource, CustomSources};
 use yaumm_core::download::{Downloader, HttpSource};
 use yaumm_core::fetch::UpdateFetcher;
 use yaumm_core::gog::{GogClient, GogSession};
@@ -19,15 +21,17 @@ use yaumm_core::install::{
     HomebrewInstaller, ProgramRunner, SdkmanInstaller, SystemRunningApps, ToolboxHandover,
     UpdateInstaller, WindowedHomebrewInstaller,
 };
-use yaumm_core::inventory::{AppFolderScanner, InventoryScanner};
-use yaumm_core::locators::{CaskLocator, GogLocator, SdkmanLocator};
+use yaumm_core::inventory::{self, AppFolderScanner, InventoryScanner};
+use yaumm_core::locators::{CaskLocator, GogLocator, ReleaseLocator, SdkmanLocator};
 use yaumm_core::mapping::Mapping;
+use yaumm_core::releases::{Release, ReleaseFinder, ReleaseNotesFinder};
 use yaumm_core::secrets::KeychainStore;
 use yaumm_core::settings::Settings;
 use yaumm_core::signature::AppleVerifier;
 use yaumm_core::sources::{
-    AppStoreSource, CaskResolver, CaskroomApps, CaskroomPackages, CatalogSource, FormulaSource,
-    GogSource, MicrosoftSource, SdkmanSource, SystemSource, ToolboxSource,
+    AppStoreSource, CaskResolver, CaskroomApps, CaskroomPackages, CatalogSource, Description,
+    FormulaSource, GogSource, MicrosoftSource, ReleaseSource, SdkmanSource, SystemSource,
+    ToolboxSource,
 };
 use yaumm_core::tr;
 
@@ -51,6 +55,7 @@ pub struct Environment {
     home: PathBuf,
     fetcher: Arc<dyn TextFetcher>,
     resolver: Arc<CaskResolver>,
+    releases: Arc<ReleaseFinder>,
     tools: Tools,
 }
 
@@ -60,10 +65,12 @@ impl Environment {
         let platform = catalog::platform_name(ARCH, &macos_version());
         let cache = directories.cache_dir().join("YaUMM");
         let catalog = CatalogLoader::new(&cache, platform)?.load()?;
+        let fetcher = Arc::new(HttpFetcher::new()?);
         Ok(Self {
             tools: Tools::detect(directories.home_dir()),
             home: directories.home_dir().to_owned(),
-            fetcher: Arc::new(HttpFetcher::new()?),
+            releases: Arc::new(release_finder(fetcher.clone())),
+            fetcher,
             resolver: Arc::new(CaskResolver::new(catalog, Mapping::built_in()?)),
         })
     }
@@ -73,11 +80,40 @@ impl Environment {
             PathBuf::from("/Applications"),
             self.home.join("Applications"),
         ];
-        self.checker().run(&AppFolderScanner::new(folders).scan())
+        // A broken file must not hide everything else.
+        let (sources, warning) = match custom_sources() {
+            Ok(sources) => (sources, None),
+            Err(error) => (CustomSources::default(), Some(error.to_string())),
+        };
+        let mut report = self
+            .checker(sources)
+            .run(&AppFolderScanner::new(folders).scan());
+        report.warnings.extend(warning);
+        report
+    }
+
+    /// What the catalog says about the software in a report, by package.
+    pub fn descriptions(&self, report: &Report) -> HashMap<String, Description> {
+        report
+            .entries
+            .iter()
+            .filter_map(|entry| {
+                let description = self.resolver.description(entry)?;
+                Some((entry.package.clone()?, description))
+            })
+            .collect()
+    }
+
+    pub fn release_notes(&self) -> ReleaseNotesFinder {
+        ReleaseNotesFinder::new(
+            self.fetcher.clone(),
+            self.resolver.clone(),
+            store_country(&self.home),
+        )
     }
 
     /// The order of the app sources decides who is responsible for an app.
-    fn checker(&self) -> UpdateChecker {
+    fn checker(&self, sources: CustomSources) -> UpdateChecker {
         let resolver = || self.resolver.clone();
         let country = store_country(&self.home);
         let toolbox_state = self
@@ -101,11 +137,15 @@ impl Environment {
             .with_apps(ToolboxSource::new(resolver(), &toolbox_state))
             .with_apps(GogSource::new(self.fetcher.clone()))
             .with_apps(MicrosoftSource::new(resolver()))
+            .with_apps(ReleaseSource::new(self.releases.clone(), sources))
             .with_apps(CatalogSource::new(resolver()))
     }
 
     pub fn update_fetcher(&self, directory: PathBuf) -> anyhow::Result<Fetcher> {
-        let mut fetcher = gog_fetcher(directory)?;
+        let mut fetcher = gog_fetcher(directory)?.with_locator(
+            SourceKind::Custom,
+            ReleaseLocator::new(self.releases.clone()),
+        );
         for kind in CATALOG_KINDS {
             fetcher = fetcher.with_locator(kind, CaskLocator::new(self.resolver.clone()));
         }
@@ -132,6 +172,7 @@ impl Environment {
         };
         let mut installer = UpdateInstaller::default()
             .with(SourceKind::Catalog, bundles()?)
+            .with(SourceKind::Custom, bundles()?)
             .with(SourceKind::Microsoft, bundles()?)
             .with(SourceKind::Gog, bundles()?)
             .with(SourceKind::AppStore, AppStoreHandover::new(runner.clone()))
@@ -159,6 +200,58 @@ impl Environment {
     pub fn tools(&self) -> &Tools {
         &self.tools
     }
+}
+
+fn release_finder(fetcher: Arc<dyn TextFetcher>) -> ReleaseFinder {
+    ReleaseFinder::new(fetcher, ARCH, macos_version())
+}
+
+pub fn custom_sources() -> anyhow::Result<CustomSources> {
+    Ok(CustomSources::load(&sources_file()?)?)
+}
+
+/// Only saves a source that answers, and returns its newest release.
+pub fn assign_source(entry: &CheckEntry, source: CustomSource) -> anyhow::Result<Release> {
+    let bundle_id = replaceable_app(entry)?;
+    let release = release_finder(Arc::new(HttpFetcher::new()?)).newest(&source)?;
+    let mut sources = custom_sources()?;
+    sources.set(&bundle_id, source);
+    sources.save(&sources_file()?)?;
+    Ok(release)
+}
+
+/// Returns whether the user had assigned a source.
+pub fn remove_source(entry: &CheckEntry) -> anyhow::Result<bool> {
+    let bundle_id = replaceable_app(entry)?;
+    let mut sources = custom_sources()?;
+    let was_assigned = sources.remove(&bundle_id);
+    if was_assigned {
+        sources.save(&sources_file()?)?;
+    }
+    Ok(was_assigned)
+}
+
+/// Returns the bundle ID of an app that can have a source of its own.
+fn replaceable_app(entry: &CheckEntry) -> anyhow::Result<String> {
+    if !entry.source.is_replaceable() {
+        bail!(tr!(
+            "{} ({}) cannot have a source of its own",
+            "{} ({}) kann keine eigene Quelle haben",
+            entry.name,
+            entry.source
+        ));
+    }
+    entry
+        .path
+        .as_deref()
+        .and_then(inventory::bundle_id)
+        .with_context(|| {
+            tr!(
+                "{} has no identifier, so no source can be assigned",
+                "{} hat keine Kennung, deshalb ist keine eigene Quelle möglich",
+                entry.name
+            )
+        })
 }
 
 pub fn app_replacer() -> anyhow::Result<AppReplacer> {
@@ -218,6 +311,10 @@ pub fn system_language() -> Language {
 
 fn settings_file() -> anyhow::Result<PathBuf> {
     Ok(base_directories()?.config_dir().join("YaUMM/settings.toml"))
+}
+
+fn sources_file() -> anyhow::Result<PathBuf> {
+    Ok(base_directories()?.config_dir().join("YaUMM/sources.toml"))
 }
 
 /// The folder from the settings, or `~/Downloads/YaUMM`.

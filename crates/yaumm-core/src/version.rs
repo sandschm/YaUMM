@@ -79,6 +79,9 @@ impl Version {
     }
 
     fn is_completed_by(&self, build: &Version, latest: &Version) -> bool {
+        if self.is_same_release_as(build, latest) {
+            return true;
+        }
         let own = self.significant();
         let Some(extra) = latest.significant().strip_prefix(own) else {
             return false;
@@ -102,6 +105,25 @@ impl Version {
         });
         let is_full_version = build.significant().starts_with(own) && build >= latest;
         is_build_number || continues_build || is_full_version
+    }
+
+    /// Seen at Microsoft: 16.118.1 with build 16.118.26121929. Both count
+    /// differently after the release, so only the build can be compared.
+    fn is_same_release_as(&self, build: &Version, latest: &Version) -> bool {
+        let ([major, minor, _], [.., own], [.., newest]) = (
+            self.release.as_slice(),
+            build.release.as_slice(),
+            latest.release.as_slice(),
+        ) else {
+            return false;
+        };
+        let release = [*major, *minor];
+        let has_long_build = |version: &Version, ending: u64| {
+            version.release.len() == 3
+                && version.release.starts_with(&release)
+                && ending >= MIN_BUILD_ENDING
+        };
+        has_long_build(build, *own) && has_long_build(latest, *newest) && build >= latest
     }
 
     /// Takes over one token and reports whether reading may continue.
@@ -229,6 +251,9 @@ mod tests {
             ("1.2", "1", "1.2.1"),
             ("4.4.0", "692.1", "4.4.1"),
             ("2.1.13", "84", "2.1.13.85"),
+            ("16.118.1", "16.118.26121439", "16.118.26121929"),
+            ("16.118.1", "16.118.26121929", "16.119.27010512"),
+            ("1.2.3", "1.2.30", "1.2.4"),
             ("21.0.6-amzn", "", "21.0.13.1.2-amzn"),
             (
                 "0.2026.08.26.17.59.stable_01",
@@ -253,6 +278,8 @@ mod tests {
             ("27.1.0", "58756", "27.1.0-58756"),
             ("2.1.13", "85", "2.1.13.85"),
             ("16.118", "16.118.26121439", "16.118.26121439"),
+            ("16.118.1", "16.118.26121929", "16.118.26121929"),
+            ("16.118.1", "16.118.26121929", "16.118.26121439"),
             ("3.10.1.90348", "", "3.10.1,90348"),
             ("3.7.11", "", "3.7.11beta1"),
             ("160.0", "", "159.0.8154.113"),

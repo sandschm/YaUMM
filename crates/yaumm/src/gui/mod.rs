@@ -1,8 +1,11 @@
 //! The window of YaUMM.
 
+mod apps;
+mod details;
 mod menu;
 mod model;
 mod style;
+mod symbols;
 mod view;
 #[cfg(test)]
 mod view_tests;
@@ -21,20 +24,26 @@ use yaumm_core::settings::Settings;
 use yaumm_core::tr;
 
 use crate::wiring;
+use apps::Apps;
 use menu::{Command as MenuCommand, MenuBar};
 use model::{Action, Activity, Event, Model, Page};
 use worker::{Task, Worker};
 
 const TITLE: &str = "YaUMM";
-const SIZE: [f32; 2] = [980.0, 700.0];
-const MINIMUM_SIZE: [f32; 2] = [760.0, 480.0];
+const SIZE: [f32; 2] = [1120.0, 720.0];
+const MINIMUM_SIZE: [f32; 2] = [880.0, 500.0];
 
 pub fn run() -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(TITLE)
             .with_inner_size(SIZE)
-            .with_min_inner_size(MINIMUM_SIZE),
+            .with_min_inner_size(MINIMUM_SIZE)
+            // The sidebar reaches up to the buttons of the window.
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false)
+            .with_icon(dock_icon()),
         // The menu bar of YaUMM replaces the one that would be there by default.
         event_loop_builder: Some(Box::new(|builder| {
             builder.with_default_menu(false);
@@ -54,8 +63,21 @@ pub fn run() -> anyhow::Result<()> {
     })
 }
 
+/// The app bundle brings its own icon, which macOS adapts to its style.
+fn dock_icon() -> egui::IconData {
+    let is_bundle = env::current_exe().is_ok_and(|exe| is_in_bundle(&exe));
+    apps::own_icon().filter(|_| !is_bundle).unwrap_or_default()
+}
+
+fn is_in_bundle(executable: &Path) -> bool {
+    executable
+        .parent()
+        .is_some_and(|folder| folder.ends_with("Contents/MacOS"))
+}
+
 struct Window {
     model: Model,
+    apps: Apps,
     worker: Worker,
     menu: MenuBar,
     may_close: bool,
@@ -67,6 +89,7 @@ impl Window {
         style::apply(context);
         let mut window = Self {
             model: Model::default(),
+            apps: Apps::new(context),
             worker: Worker::start(context.clone()),
             menu: MenuBar::install(context.clone())?,
             may_close: false,
@@ -116,6 +139,7 @@ impl Window {
                 self.model.start(&[]);
                 self.worker.send(Task::Restore(backup));
             }
+            Action::SetSource(entry, source) => self.work_on(Task::SetSource(entry, source)),
             Action::GogLogin => self.work_on(Task::GogLogin),
             Action::GogStatus => self.work_on(Task::GogStatus),
             Action::GogLogout => self.work_on(Task::GogLogout),
@@ -125,24 +149,26 @@ impl Window {
                 self.change_settings(|settings| settings.theme = theme);
                 style::set_theme(&self.context, theme);
             }
-            Action::ShowInFinder(path) => open(&path),
+            Action::Open(path) => open(&path),
+            Action::ShowInFinder(path) => reveal(&path),
+            Action::OpenPage(address) => open(address),
         }
     }
 
     fn choose_from_menu(&mut self, command: MenuCommand, context: &egui::Context) {
         match command {
-            MenuCommand::Show(page) => self.model.page = page,
+            MenuCommand::Show(page) => self.model.show(page, None),
             MenuCommand::Check if self.model.is_idle() => self.perform(Action::Check),
             MenuCommand::ChooseFolder if self.model.is_idle() => {
                 self.perform(Action::ChooseFolder);
             }
             MenuCommand::Check | MenuCommand::ChooseFolder => {}
             MenuCommand::ShowDownloads => {
-                self.perform(Action::ShowInFinder(self.model.download_folder.clone()));
+                self.perform(Action::Open(self.model.download_folder.clone()));
             }
             MenuCommand::Search => {
                 if !matches!(self.model.page, Page::Updates | Page::Software) {
-                    self.model.page = Page::Software;
+                    self.model.show(Page::Software, None);
                 }
                 self.model.wants_search_focus = true;
             }
@@ -206,6 +232,9 @@ impl eframe::App for Window {
     fn logic(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         let events: Vec<Event> = self.worker.events().collect();
         for event in events {
+            if matches!(event, Event::Idle) {
+                self.apps.refresh();
+            }
             self.model.apply(event);
         }
         for command in self.menu.chosen() {
@@ -219,8 +248,11 @@ impl eframe::App for Window {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        for action in view::show(ui, &mut self.model) {
+        for action in view::show(ui, &mut self.model, &mut self.apps) {
             self.perform(action);
+        }
+        if let Some(entry) = self.model.take_notes_request() {
+            self.worker.find_notes(entry);
         }
     }
 }
@@ -239,7 +271,12 @@ fn licenses_file(executable: &Path) -> Option<PathBuf> {
     Some(contents.join("Resources/Licenses.txt")).filter(|file| file.exists())
 }
 
-/// Opens a folder in Finder or a page in the browser.
+/// Selects a file or an app in Finder.
+fn reveal(target: &Path) {
+    let _ = Command::new("/usr/bin/open").arg("-R").arg(target).status();
+}
+
+/// Opens an app, a folder in Finder or a page in the browser.
 fn open(target: impl AsRef<OsStr>) {
     // The folder may not exist yet. Then there is nothing to show.
     let _ = Command::new("/usr/bin/open").arg(target).status();
@@ -252,6 +289,13 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    #[test]
+    fn app_bundle_is_recognized() {
+        let is_bundle = |path: &str| is_in_bundle(Path::new(path));
+        assert!(is_bundle("/Applications/YaUMM.app/Contents/MacOS/yaumm"));
+        assert!(!is_bundle("/project/target/debug/yaumm"));
+    }
 
     #[test]
     fn licenses_are_found_inside_the_app() {

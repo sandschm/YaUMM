@@ -2,10 +2,12 @@
 
 mod cask;
 mod gog;
+mod release;
 mod sdkman;
 
 pub use cask::CaskLocator;
 pub use gog::GogLocator;
+pub use release::ReleaseLocator;
 pub use sdkman::SdkmanLocator;
 
 use crate::check::CheckEntry;

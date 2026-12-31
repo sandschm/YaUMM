@@ -13,6 +13,14 @@ use crate::inventory::InstalledApp;
 use crate::mapping::{Mapping, Rule};
 use crate::version::Version;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Description {
+    /// One sentence in English.
+    pub summary: Option<String>,
+    /// A web address, never anything else that could be opened.
+    pub homepage: Option<String>,
+}
+
 /// Finds the catalog entry of an app and compares versions with it.
 #[derive(Debug)]
 pub struct CaskResolver {
@@ -32,8 +40,39 @@ impl CaskResolver {
     pub(super) fn cask(&self, app: &InstalledApp) -> Option<&Cask> {
         match self.rule(app).and_then(|rule| rule.cask.as_deref()) {
             Some(token) => self.catalog.by_token(token),
-            None => self.catalog.by_app_name(&app.file_name()),
+            None => self
+                .catalog
+                .by_app_name(&app.file_name())
+                .or_else(|| self.catalog.by_bundle_id(&app.bundle_id)),
         }
+    }
+
+    /// What the catalog says about the software behind an entry.
+    pub fn description(&self, entry: &CheckEntry) -> Option<Description> {
+        let cask = self.cask_of(entry)?;
+        Some(Description {
+            summary: cask.desc.clone(),
+            homepage: cask.homepage.clone().filter(|address| {
+                address.starts_with("https://") || address.starts_with("http://")
+            }),
+        })
+    }
+
+    pub(crate) fn download_address(&self, entry: &CheckEntry) -> Option<&str> {
+        self.cask_of(entry)?.url.as_deref()
+    }
+
+    fn cask_of(&self, entry: &CheckEntry) -> Option<&Cask> {
+        // Other sources use names that can mean something else in the catalog.
+        let is_cask = matches!(
+            entry.source,
+            SourceKind::Catalog
+                | SourceKind::Homebrew
+                | SourceKind::Microsoft
+                | SourceKind::JetBrainsToolbox
+        );
+        let token = entry.package.as_deref().filter(|_| is_cask)?;
+        self.catalog.by_token(token)
     }
 
     pub(crate) fn by_token(&self, token: &str) -> Option<&Cask> {
@@ -312,6 +351,28 @@ mod tests {
     }
 
     #[test]
+    fn only_entries_from_the_catalog_are_described() {
+        let json = r#"[
+            {"token": "gh", "version": "1", "desc": "Demo", "homepage": "file:///etc"},
+            {"token": "vlc", "version": "3", "desc": "Player", "homepage": "https://vlc.example"}
+        ]"#;
+        let catalog = Catalog::parse(json, "arm64_tahoe").unwrap();
+        let resolver = CaskResolver::new(catalog, Mapping::built_in().unwrap());
+        let describe = |package: &str, source| {
+            let vlc = app("VLC.app", "org.videolan.vlc", "3", "");
+            let mut entry = CheckEntry::for_app(&vlc, source, UpdateStatus::UpToDate);
+            entry.package = Some(package.to_owned());
+            resolver.description(&entry)
+        };
+        let vlc = describe("vlc", SourceKind::Catalog).unwrap();
+        assert_eq!(vlc.summary.as_deref(), Some("Player"));
+        assert_eq!(vlc.homepage.as_deref(), Some("https://vlc.example"));
+        // Only web addresses may be opened.
+        assert_eq!(describe("gh", SourceKind::Homebrew).unwrap().homepage, None);
+        assert_eq!(describe("gh", SourceKind::HomebrewFormula), None);
+    }
+
+    #[test]
     fn disabled_casks_are_reported_as_discontinued() {
         let writerside = app(
             "Writerside.app",
@@ -328,6 +389,18 @@ mod tests {
         assert!(
             matches!(status(&office), UpdateStatus::Outdated { latest, .. } if latest == "26.8.4")
         );
+    }
+
+    #[test]
+    fn apps_from_installer_packages_are_claimed_by_bundle_id() {
+        let tax = app("Tax 2027.app", "com.example.Tax2027", "34.01.1960", "");
+        let source = CatalogSource::new(resolver());
+        assert!(source.claims(&tax));
+        assert_eq!(source.package(&tax).as_deref(), Some("tax-2027"));
+        assert!(matches!(
+            status(&tax),
+            UpdateStatus::Outdated { major: false, .. }
+        ));
     }
 
     #[test]

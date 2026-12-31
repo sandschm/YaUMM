@@ -26,6 +26,11 @@ impl AppStoreSource {
     }
 }
 
+pub(crate) fn app_store_address(bundle_ids: &[&str], country: &str) -> String {
+    let ids = bundle_ids.join(",");
+    format!("{LOOKUP_URL}?bundleId={ids}&country={country}&entity=macSoftware")
+}
+
 #[derive(Deserialize)]
 struct Lookup {
     results: Vec<StoreApp>,
@@ -49,11 +54,7 @@ impl AppSource for AppStoreSource {
 
     fn check(&self, apps: &[&InstalledApp]) -> Result<Vec<UpdateStatus>, CheckError> {
         let ids: Vec<&str> = apps.iter().map(|app| app.bundle_id.as_str()).collect();
-        let url = format!(
-            "{LOOKUP_URL}?bundleId={}&country={}&entity=macSoftware",
-            ids.join(","),
-            self.country
-        );
+        let url = app_store_address(&ids, &self.country);
         let lookup: Lookup = serde_json::from_str(&self.fetcher.fetch(&url)?)?;
         let versions: HashMap<String, String> = lookup
             .results

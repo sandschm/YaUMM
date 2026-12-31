@@ -8,6 +8,7 @@ mod install_command;
 mod login_window;
 mod processing;
 mod selection;
+mod source_command;
 mod tools;
 mod wiring;
 
@@ -68,11 +69,32 @@ enum Command {
     },
     #[command(about = tr!("Shows or changes the download folder", "Zeigt oder ändert den Download-Ordner"))]
     Folder { directory: Option<PathBuf> },
+    #[command(about = tr!("Shows or changes the sources that you assigned to apps", "Zeigt oder ändert die Quellen, die du Apps zugewiesen hast"))]
+    Source {
+        #[command(subcommand)]
+        command: Option<SourceCommand>,
+    },
     #[command(subcommand, about = tr!("GOG account and offline installers", "GOG-Konto und Offline-Installer"))]
     Gog(GogCommand),
     /// Opens the sign-in window and prints the login code (internal)
     #[command(name = login_window::SUBCOMMAND, hide = true)]
     GogLoginWindow,
+}
+
+#[derive(Subcommand)]
+enum SourceCommand {
+    #[command(about = tr!("Looks for updates of an app at another place from now on", "Sucht Updates einer App ab jetzt an einer anderen Stelle"))]
+    Set {
+        #[arg(help = tr!("Name or path of the app", "Name oder Pfad der App"))]
+        name: String,
+        #[arg(help = tr!("GitHub project (owner/project) or https address of a Sparkle feed", "GitHub-Projekt (besitzer/projekt) oder https-Adresse eines Sparkle-Feeds"))]
+        source: String,
+    },
+    #[command(about = tr!("Goes back to the source that YaUMM finds itself", "Kehrt zu der Quelle zurück, die YaUMM selbst findet"))]
+    Remove {
+        #[arg(help = tr!("Name or path of the app", "Name oder Pfad der App"))]
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -133,6 +155,11 @@ fn run() -> anyhow::Result<()> {
         Command::Backups => install_command::backups(),
         Command::Restore { name, yes } => install_command::restore(&name, yes),
         Command::Folder { directory } => download_command::folder(directory),
+        Command::Source { command } => match command {
+            None => source_command::list(),
+            Some(SourceCommand::Set { name, source }) => source_command::set(name, &source),
+            Some(SourceCommand::Remove { name }) => source_command::remove(name),
+        },
         Command::GogLoginWindow => login_window::run(),
         Command::Gog(command) => match command {
             GogCommand::Login => gog_commands::login(),

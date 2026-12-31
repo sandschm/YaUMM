@@ -235,6 +235,15 @@ fn print_outcome(entry: &CheckEntry, outcome: &InstallOutcome) {
                 );
             }
         }
+        InstallOutcome::InstalledForNextStart => println!(
+            "{}",
+            tr!(
+                "  Installed. Please restart YaUMM if its window is open. macOS may ask you to \
+                 allow it again under Privacy & Security.",
+                "  Installiert. Bitte YaUMM neu starten, falls das Fenster offen ist. Eventuell \
+                 musst du es unter Datenschutz & Sicherheit erneut erlauben."
+            )
+        ),
         InstallOutcome::InstalledWithProblem { hint } => {
             println!(
                 "{}",

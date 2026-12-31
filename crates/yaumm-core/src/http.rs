@@ -16,6 +16,13 @@ const USER_AGENT: &str = concat!("yaumm/", env!("CARGO_PKG_VERSION"));
 #[error("{}", tr!("Request failed: {}", "Abfrage fehlgeschlagen: {}", .0))]
 pub struct HttpError(#[from] reqwest::Error);
 
+impl HttpError {
+    /// What the server answered, if it did.
+    pub(crate) fn status(&self) -> Option<u16> {
+        self.0.status().map(|status| status.as_u16())
+    }
+}
+
 pub trait TextFetcher: Send + Sync {
     fn fetch(&self, url: &str) -> Result<String, HttpError>;
 }

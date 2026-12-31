@@ -1,6 +1,6 @@
 //! The Homebrew cask catalog as a source of current versions.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,7 @@ use reqwest::StatusCode;
 use reqwest::blocking::Client;
 use reqwest::header::{ETAG, IF_NONE_MATCH};
 use serde::Deserialize;
+use serde_json::Value;
 use serde_json::value::RawValue;
 use thiserror::Error;
 
@@ -40,6 +41,9 @@ pub struct Cask {
     variations: HashMap<String, Variation>,
     #[serde(default)]
     pub disabled: bool,
+    /// One sentence about the software, always in English.
+    pub desc: Option<String>,
+    pub homepage: Option<String>,
     #[serde(default)]
     artifacts: Vec<Artifact>,
 }
@@ -55,6 +59,9 @@ struct Variation {
 #[derive(Debug, Clone, Deserialize)]
 struct Artifact {
     app: Option<Vec<AppArtifact>>,
+    // Their content varies a lot, and an odd one must not hide the cask.
+    uninstall: Option<Value>,
+    zap: Option<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -94,16 +101,54 @@ impl Cask {
             })
     }
 
+    /// Bundle IDs that this cask mentions for its removal: apps to quit and
+    /// the names of preference files.
+    fn bundle_ids(&self) -> HashSet<String> {
+        let directives = |value: &Option<Value>, key: &str| -> Vec<String> {
+            value
+                .iter()
+                .flat_map(one_or_many)
+                .filter_map(|directive| directive.get(key))
+                .flat_map(one_or_many)
+                .filter_map(Value::as_str)
+                .map(str::to_lowercase)
+                .collect()
+        };
+        self.artifacts
+            .iter()
+            .flat_map(|artifact| {
+                let preferences =
+                    directives(&artifact.zap, "trash")
+                        .into_iter()
+                        .filter_map(|path| {
+                            let (_, name) = path.rsplit_once("/preferences/")?;
+                            name.strip_suffix(".plist").map(str::to_owned)
+                        });
+                directives(&artifact.uninstall, "quit")
+                    .into_iter()
+                    .chain(preferences)
+            })
+            .collect()
+    }
+
     /// Alternative channels carry an `@`, e.g. `firefox@beta`.
     fn is_main_channel(&self) -> bool {
         !self.token.contains('@')
     }
 }
 
+/// Homebrew writes single values without a list.
+fn one_or_many(value: &Value) -> &[Value] {
+    value
+        .as_array()
+        .map_or(std::slice::from_ref(value), Vec::as_slice)
+}
+
 #[derive(Debug)]
 pub struct Catalog {
     casks: HashMap<String, Cask>,
     tokens_by_app: HashMap<String, Vec<String>>,
+    tokens_by_bundle_id: HashMap<String, Vec<String>>,
 }
 
 impl Catalog {
@@ -117,7 +162,14 @@ impl Catalog {
             .map(|cask| cask.for_platform(platform))
             .collect();
         let mut tokens_by_app: HashMap<String, Vec<String>> = HashMap::new();
+        let mut tokens_by_bundle_id: HashMap<String, Vec<String>> = HashMap::new();
         for cask in &casks {
+            for id in cask.bundle_ids() {
+                tokens_by_bundle_id
+                    .entry(id)
+                    .or_default()
+                    .push(cask.token.clone());
+            }
             for name in cask.app_names() {
                 tokens_by_app
                     .entry(name)
@@ -131,6 +183,7 @@ impl Catalog {
                 .map(|cask| (cask.token.clone(), cask))
                 .collect(),
             tokens_by_app,
+            tokens_by_bundle_id,
         })
     }
 
@@ -140,9 +193,17 @@ impl Catalog {
 
     /// Finds the cask of an app, unless several casks are equally plausible.
     pub fn by_app_name(&self, file_name: &str) -> Option<&Cask> {
-        let candidates: Vec<&Cask> = self
-            .tokens_by_app
-            .get(&file_name.to_lowercase())?
+        self.only_candidate(self.tokens_by_app.get(&file_name.to_lowercase())?)
+    }
+
+    /// Finds casks that do not name their apps, such as installer packages.
+    pub fn by_bundle_id(&self, bundle_id: &str) -> Option<&Cask> {
+        let tokens = self.tokens_by_bundle_id.get(&bundle_id.to_lowercase())?;
+        self.only_candidate(tokens)
+    }
+
+    fn only_candidate(&self, tokens: &[String]) -> Option<&Cask> {
+        let candidates: Vec<&Cask> = tokens
             .iter()
             .filter_map(|token| self.casks.get(token))
             .collect();
@@ -246,6 +307,11 @@ pub(crate) mod tests {
         {"token":"libreoffice-still","version":"26.2.1","artifacts":[{"app":["LibreOffice.app"]}]},
         {"token":"brave-browser","version":"1.101.68.0,201.68","artifacts":[{"app":["Brave Browser.app"]}]},
         {"token":"microsoft-word","version":"16.118.26121439","artifacts":[{"pkg":["Word.pkg"]}]},
+        {"token":"tax-2027","version":"34.02.2020","artifacts":[{"uninstall":[{"quit":"com.example.Tax2027"}]},{"pkg":["Tax.pkg"]}]},
+        {"token":"disk","version":"15.0.5","artifacts":[{"pkg":["Disk.pkg"]},{"zap":[{"trash":["~/Library/Caches/x.other.plist","~/Library/Preferences/com.example.disk.plist"]}]}]},
+        {"token":"disk@11","version":"11.8","artifacts":[{"zap":[{"trash":"~/Library/Preferences/com.example.disk.plist"}]}]},
+        {"token":"crypt","version":"1.26","artifacts":[{"zap":[{"trash":"~/Library/Preferences/com.example.crypt.plist"}]}]},
+        {"token":"crypt-fuse","version":"1.26","artifacts":[{"zap":[{"trash":"~/Library/Preferences/com.example.crypt.plist"}]}]},
         {"token":"temurin","version":"27.0.1.1,4","artifacts":[{"pkg":["OpenJDK.pkg"]}]}
     ]"#;
 
@@ -285,6 +351,17 @@ pub(crate) mod tests {
         let catalog = Catalog::parse(SAMPLE, "arm64_tahoe").unwrap();
         assert!(catalog.by_app_name("Writerside.app").unwrap().disabled);
         assert!(catalog.by_app_name("Writerside 2024.3 EAP.app").is_none());
+    }
+
+    #[test]
+    fn installer_packages_are_found_by_bundle_id() {
+        let catalog = Catalog::parse(SAMPLE, "arm64_tahoe").unwrap();
+        let token = |id| catalog.by_bundle_id(id).map(|cask| cask.token.as_str());
+        assert_eq!(token("com.example.Tax2027"), Some("tax-2027"));
+        assert_eq!(token("com.example.disk"), Some("disk"));
+        assert_eq!(token("com.example.crypt"), None);
+        assert_eq!(token("x.other"), None);
+        assert_eq!(token(""), None);
     }
 
     #[test]

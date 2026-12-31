@@ -6,6 +6,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use super::handover::open;
+use super::replacement::is_yaumm;
 use super::{AppReplacer, InstallError, InstallOutcome, Installer, ProgramRunner};
 use crate::check::CheckEntry;
 use crate::fetch::{FetchedFile, Trust};
@@ -76,6 +77,9 @@ impl AppBundleInstaller {
             SignatureVerdict::NotComparable { .. } | SignatureVerdict::Rejected { .. } => None,
         };
         let backup = self.replacer.replace(&app, target, team)?;
+        if is_yaumm(target) {
+            return Ok(InstallOutcome::InstalledForNextStart);
+        }
         Ok(InstallOutcome::Installed {
             backup: Some(backup.content()),
         })

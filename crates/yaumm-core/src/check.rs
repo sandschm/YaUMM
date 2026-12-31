@@ -22,9 +22,19 @@ pub enum SourceKind {
     Gog,
     Microsoft,
     Catalog,
+    /// Assigned by the user.
+    Custom,
     Sdkman,
     System,
     None,
+}
+
+impl SourceKind {
+    /// Whether the user can assign another source. All others belong to a
+    /// program that would not notice when YaUMM replaces the app.
+    pub const fn is_replaceable(self) -> bool {
+        matches!(self, Self::Catalog | Self::Custom | Self::None)
+    }
 }
 
 impl fmt::Display for SourceKind {
@@ -37,6 +47,7 @@ impl fmt::Display for SourceKind {
             Self::Gog => "GOG".to_owned(),
             Self::Microsoft => "Microsoft".to_owned(),
             Self::Catalog => "Katalog".to_owned(),
+            Self::Custom => tr!("Own sources", "Eigene Quellen"),
             Self::Sdkman => "SDKMAN".to_owned(),
             Self::System => "macOS".to_owned(),
             Self::None => tr!("No source", "Ohne Quelle"),
@@ -80,6 +91,8 @@ pub enum Reason {
     UpdatedWithMicrosoft365,
     GpgSuiteCountsDifferently,
     UpdatesItself,
+    NoRelease,
+    NoPackageForThisMac,
     /// Asked for by its number, without a check.
     RequestedDirectly,
 }
@@ -128,6 +141,14 @@ impl fmt::Display for Reason {
             Self::UpdatesItself => tr!(
                 "Updates itself when it starts",
                 "Aktualisiert sich beim Start selbst"
+            ),
+            Self::NoRelease => tr!(
+                "No suitable release at the own source",
+                "Keine passende Version bei der eigenen Quelle"
+            ),
+            Self::NoPackageForThisMac => tr!(
+                "The newest release has no package for this Mac",
+                "Die neueste Version enthält kein Paket für diesen Mac"
             ),
             Self::RequestedDirectly => tr!("Requested directly", "Direkt angefordert"),
         };

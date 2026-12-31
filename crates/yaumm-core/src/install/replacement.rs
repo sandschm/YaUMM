@@ -14,6 +14,7 @@ use tempfile::TempDir;
 
 use super::backup::{Backup, BackupStore};
 use super::{InstallError, RunningApps};
+use crate::custom::OWN_BUNDLE_ID;
 use crate::inventory;
 use crate::signature;
 use crate::tr;
@@ -123,9 +124,7 @@ impl AppReplacer {
         let staged = staging.path().join(STAGED_APP);
         copy_bundle(source, &staged)?;
         self.inspector.approve(&staged, team)?;
-        if self.running.is_running(target)? {
-            return Err(InstallError::Running(display_name(target)));
-        }
+        self.ensure_not_running(target)?;
 
         // From here on the staging folder holds something valuable.
         let ready = staging.path().join(READY_MARK);
@@ -150,11 +149,11 @@ impl AppReplacer {
         self.replace(&backup.content(), backup.original_path(), None)
     }
 
-    fn lock(&self) -> Result<File, InstallError> {
+    fn lock(&self) -> Result<Lock, InstallError> {
         fs::create_dir_all(self.backups.folder())?;
         let file = File::create(self.backups.folder().join(LOCK_FILE))?;
         match file.try_lock() {
-            Ok(()) => Ok(file),
+            Ok(()) => Ok(Lock(file)),
             Err(TryLockError::WouldBlock) => Err(InstallError::Busy),
             Err(TryLockError::Error(error)) => Err(error.into()),
         }
@@ -168,7 +167,13 @@ impl AppReplacer {
                 "Das Paket enthält eine andere App"
             )));
         }
-        if self.running.is_running(target)? {
+        self.ensure_not_running(target)
+    }
+
+    /// YaUMM cannot quit while it replaces itself. It loads nothing from its
+    /// bundle later on, so it keeps running from the old one in the backups.
+    fn ensure_not_running(&self, target: &Path) -> Result<(), InstallError> {
+        if !is_yaumm(target) && self.running.is_running(target)? {
             return Err(InstallError::Running(display_name(target)));
         }
         Ok(())
@@ -199,6 +204,23 @@ impl AppReplacer {
             let _ = fs::remove_dir_all(&folder);
         }
         Ok(())
+    }
+}
+
+pub(super) fn is_yaumm(app: &Path) -> bool {
+    inventory::bundle_id(app).as_deref() == Some(OWN_BUNDLE_ID)
+}
+
+/// Keeps other installations out until it is dropped.
+#[derive(Debug)]
+struct Lock(File);
+
+impl Drop for Lock {
+    /// Closing the file is not enough: a program that another thread starts at
+    /// the same moment briefly holds a copy of it, and with it the lock.
+    fn drop(&mut self) {
+        // If this fails, closing the file still releases the lock.
+        let _ = self.0.unlock();
     }
 }
 
@@ -377,6 +399,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn yaumm_replaces_itself_while_it_is_running() {
+        let scene = Scene::new();
+        create_app(&scene.source, OWN_BUNDLE_ID, "2.0");
+        create_app(&scene.target, OWN_BUNDLE_ID, "1.0");
+        let replacer = scene.replacer(None, true);
+        let backup = replacer
+            .replace(&scene.source, &scene.target, None)
+            .unwrap();
+        assert_eq!(scene.installed_version(), "2.0");
+        assert_eq!(backup.version(), Some("1.0"));
+    }
+
+    #[test]
     fn leftovers_of_a_crash_are_kept_if_they_are_valuable() {
         let scene = Scene::new();
         let parent = scene.target.parent().unwrap();
@@ -414,6 +449,16 @@ pub(crate) mod tests {
             .replacer(None, false)
             .replace(&scene.source, &scene.target, None);
         assert!(matches!(result, Err(InstallError::Busy)));
+    }
+
+    #[test]
+    fn lock_is_released_although_a_copy_of_the_file_is_open() {
+        let scene = Scene::new();
+        let replacer = scene.replacer(None, false);
+        let lock = replacer.lock().unwrap();
+        let _copy = lock.0.try_clone().unwrap();
+        drop(lock);
+        assert!(replacer.lock().is_ok());
     }
 
     #[test]

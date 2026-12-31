@@ -244,6 +244,28 @@ fn code_team(path: &Path) -> io::Result<Option<String>> {
     Ok(team_identifier(&String::from_utf8_lossy(&output.stderr)))
 }
 
+/// The name in the signature of an installed app, for display only: it does
+/// not tell whether the signature is intact.
+pub fn publisher_name(app: &Path) -> Option<String> {
+    let output = codesign(&["-dvv"], app).ok()?;
+    publisher_in(&String::from_utf8_lossy(&output.stderr))
+}
+
+fn publisher_in(codesign_output: &str) -> Option<String> {
+    let certificate = codesign_output
+        .lines()
+        .find_map(|line| line.strip_prefix("Authority="))?;
+    match certificate {
+        "Software Signing" | "macOS Software Signing" => Some("Apple".to_owned()),
+        "Apple Mac OS Application Signing" => Some("App Store".to_owned()),
+        _ => {
+            let (_, name) = certificate.split_once(": ")?;
+            let name = name.rsplit_once(" (").map_or(name, |(name, _)| name);
+            Some(name.to_owned())
+        }
+    }
+}
+
 fn codesign(arguments: &[&str], path: &Path) -> io::Result<Output> {
     Command::new("/usr/bin/codesign")
         .args(arguments)
@@ -299,6 +321,23 @@ mod tests {
 
     fn team(name: &str) -> Option<String> {
         Some(name.to_owned())
+    }
+
+    #[test]
+    fn publisher_is_named_like_in_the_certificate() {
+        for (certificate, name) in [
+            (
+                "Developer ID Application: Demo (X) Ltd (AAAAAAAAAA)",
+                Some("Demo (X) Ltd"),
+            ),
+            ("macOS Software Signing", Some("Apple")),
+            ("Apple Mac OS Application Signing", Some("App Store")),
+            ("Something else", None),
+        ] {
+            let output = format!("Identifier=x\nAuthority={certificate}\nAuthority=Apple Root CA");
+            assert_eq!(publisher_in(&output).as_deref(), name, "{certificate}");
+        }
+        assert_eq!(publisher_in("Signature=adhoc"), None);
     }
 
     #[test]

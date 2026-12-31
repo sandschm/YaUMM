@@ -111,13 +111,20 @@ pub(crate) fn read_app(path: &Path) -> InstalledApp {
 }
 
 /// Reads the bundle ID of an app, if there is one.
-pub(crate) fn bundle_id(path: &Path) -> Option<String> {
+pub fn bundle_id(path: &Path) -> Option<String> {
     Some(read_app(path).bundle_id).filter(|id| !id.is_empty())
 }
 
 /// Reads the current version of an app from disk.
 pub fn installed_version(path: &Path) -> Option<String> {
     read_app(path).display_version().map(str::to_owned)
+}
+
+/// Where an app with Sparkle looks for its own updates.
+pub(crate) fn update_feed(path: &Path) -> Option<String> {
+    let info = plist::Value::from_file(path.join("Contents/Info.plist")).ok()?;
+    let address = info.as_dictionary()?.get("SUFeedURL")?;
+    address.as_string().map(str::to_owned)
 }
 
 /// The oldest macOS version that an app supports.

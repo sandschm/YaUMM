@@ -51,6 +51,8 @@ pub enum InstallOutcome {
         /// Where the previous version is kept, if YaUMM replaced it itself.
         backup: Option<PathBuf>,
     },
+    /// YaUMM replaced itself and still runs in the previous version.
+    InstalledForNextStart,
     /// The update itself is in place, but a later step of the package manager
     /// failed.
     InstalledWithProblem { hint: String },

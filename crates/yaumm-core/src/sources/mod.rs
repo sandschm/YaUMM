@@ -2,6 +2,7 @@
 
 mod app_store;
 mod cask;
+mod custom;
 mod formula;
 mod gog;
 mod sdkman;
@@ -9,7 +10,11 @@ mod system;
 mod toolbox;
 
 pub use app_store::AppStoreSource;
-pub use cask::{CaskResolver, CaskroomApps, CaskroomPackages, CatalogSource, MicrosoftSource};
+pub(crate) use app_store::app_store_address;
+pub use cask::{
+    CaskResolver, CaskroomApps, CaskroomPackages, CatalogSource, Description, MicrosoftSource,
+};
+pub use custom::ReleaseSource;
 pub use formula::FormulaSource;
 pub use gog::GogSource;
 pub use sdkman::SdkmanSource;
